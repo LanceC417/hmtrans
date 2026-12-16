@@ -36,7 +36,7 @@ fi
 sips -z 1024 1024 "$SOURCE" --out "$ICON_DIR/AppIcon-1024.png" >/dev/null
 sips -z 432 432 "$SOURCE" --out \
   "$ROOT_DIR/apps/harmonyos/entry/src/main/resources/base/media/app_icon.png" >/dev/null
-sips -z 192 192 "$SOURCE" --out "$ROOT_DIR/docs/site-assets/app-icon.png" >/dev/null
+sips -z 192 192 "$SOURCE" --out "$ROOT_DIR/website/site-assets/app-icon.png" >/dev/null
 
 # macOS and the small website favicon need a transparent rounded-square mask.
 swift - "$ICON_DIR/AppIcon-1024.png" "$WORK_DIR/rounded.png" <<'SWIFT'
@@ -66,7 +66,7 @@ SWIFT
 
 sips -z 256 256 "$WORK_DIR/rounded.png" --out \
   "$ROOT_DIR/apps/macos/Sources/HMTransMacApp/Resources/AppIcon.png" >/dev/null
-sips -z 192 192 "$WORK_DIR/rounded.png" --out "$ROOT_DIR/docs/site-assets/favicon.png" >/dev/null
+sips -z 192 192 "$WORK_DIR/rounded.png" --out "$ROOT_DIR/website/site-assets/favicon.png" >/dev/null
 
 # The menu-bar control needs the approved Möbius mark itself, not the white app
 # icon tile. Extract the exact artwork from the square master with alpha and
