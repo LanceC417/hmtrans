@@ -1,3 +1,4 @@
+import { StartupWindow } from './StartupWindow';
 import { AbilityConstant, UIAbility, Want } from '@kit.AbilityKit'
 import { backgroundTaskManager } from '@kit.BackgroundTasksKit'
 import { hilog } from '@kit.PerformanceAnalysisKit'
@@ -17,6 +18,11 @@ const TAG: string = 'HMTrans'
 const SUSPEND_DELAY_REASON: string = '保持局域网连接，继续响应 Mac 的链路保活探测'
 
 export default class EntryAbility extends UIAbility {
+  onWindowStageDestroy(): void {
+    this.startupWindow.dispose();
+  }
+
+  private startupWindow: StartupWindow = new StartupWindow();
   /**
    * 当前持有的短时任务 requestId（-1 表示没有）。
    * 限制（本地文档「短时任务(ArkTS)」）：单次最长 3 分钟，低电量单次 1 分钟，
@@ -36,6 +42,7 @@ export default class EntryAbility extends UIAbility {
   }
 
   onWindowStageCreate(windowStage: window.WindowStage): void {
+    this.startupWindow.begin(windowStage);
     windowStage.getMainWindow().then((mainWindow: window.Window) => {
       mainWindow.setWindowLayoutFullScreen(true).catch(() => {})
       mainWindow.setWindowSystemBarProperties({
@@ -45,6 +52,7 @@ export default class EntryAbility extends UIAbility {
     }).catch(() => {})
 
     windowStage.loadContent('pages/Index', (err) => {
+      this.startupWindow.contentLoaded(windowStage, !err.code);
       if (err.code) {
         hilog.error(DOMAIN, TAG, 'Failed to load content: %{public}s', errorText(err))
         return
@@ -79,6 +87,7 @@ export default class EntryAbility extends UIAbility {
   }
 
   onDestroy(): void {
+    this.startupWindow.dispose();
     // 进程退出前归还短时任务，避免超时未取消被系统管控、占用当天配额。
     AppStorage.setOrCreate<boolean>('hmtransLiveViewForeground', false)
     this.cancelSuspendDelay('destroy')

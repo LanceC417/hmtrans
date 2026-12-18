@@ -48,8 +48,9 @@
         "description": "$string:EntryAbility_desc",
         "icon": "$media:app_icon",
         "label": "$string:EntryAbility_label",
-        "startWindowIcon": "$media:start_window_blank",
+        "startWindowIcon": "$media:startup_logo",
         "startWindowBackground": "$color:start_window_background",
+        "metadata": [ { "name": "enable.remove.starting.window", "value": "true" } ],
         "orientation": "unspecified",
         "supportWindowMode": [
           "fullscreen",
