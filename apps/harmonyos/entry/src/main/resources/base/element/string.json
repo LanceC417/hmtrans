@@ -2,7 +2,7 @@
   "string": [
     {
       "name": "app_name",
-      "value": "HM互传"
+      "value": "HMTrans"
     },
     {
       "name": "module_desc",
@@ -10,15 +10,19 @@
     },
     {
       "name": "EntryAbility_desc",
-      "value": "HM互传"
+      "value": "HMTrans"
     },
     {
       "name": "EntryAbility_label",
-      "value": "HM互传"
+      "value": "HMTrans"
     },
     {
       "name": "device_name_reason",
       "value": "用于读取本机设置中的设备名称，并在同一局域网内向您选择连接的设备显示。"
+    },
+    {
+      "name": "brand_starting",
+      "value": "Starting HMTrans…"
     }
   ]
 }

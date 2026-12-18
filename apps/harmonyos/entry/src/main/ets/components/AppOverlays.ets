@@ -145,7 +145,7 @@ export struct InitializationOverlay {
   @Builder
   private PopupBody() {
     Column({ space: 14 }) {
-      Text(this.failed ? '启动未完成' : '正在启动 HM互传')
+      Text(this.failed ? '启动未完成' : $r('app.string.brand_starting'))
         .fontSize(17).fontWeight(FontWeight.Medium).textAlign(TextAlign.Center).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).fontColor($r('app.color.text_primary'))
         .width('100%')
       Scroll() {

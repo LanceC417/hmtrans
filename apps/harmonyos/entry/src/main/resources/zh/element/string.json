@@ -1,0 +1,20 @@
+{
+  "string": [
+    {
+      "name": "app_name",
+      "value": "HM互传"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "HM互传"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "HM互传"
+    },
+    {
+      "name": "brand_starting",
+      "value": "正在启动 HM互传"
+    }
+  ]
+}

@@ -29,3 +29,5 @@ Cloudflare Pages 直接连接主仓库：
 - Build output directory：`dist`
 
 站点使用根路径资源；`public/site-assets/` 下的图片随构建复制到 `dist/site-assets/`。
+
+旧 GitHub Pages（从 main/docs 发布到 github.io）已于 2026-12-18 停用，官网只由 Cloudflare Pages Git 集成构建发布；不依赖 GitHub Actions。
