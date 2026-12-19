@@ -1,3 +1,4 @@
+import { AppearanceCard } from './AppearanceCard';
 /** 设置页只负责展示，每个开关和操作都委托给真实服务。 */
 @ComponentV2
 export struct PadSettingsPage {
@@ -27,104 +28,122 @@ export struct PadSettingsPage {
   @Param onCopyDiagnostics: () => void = () => {}
   @Param onOpenNetworkDiagnosis: () => void = () => {}
 
+  private localized(value: ResourceStr): string {
+    if (typeof value === 'string') return value;
+    try { return this.getUIContext().getHostContext()!.resourceManager.getStringSync(value.id); }
+    catch (_) { return ''; }
+  }
+
+  @Builder
+  private SectionTitle(title: Resource) {
+    Text(title).fontSize(13).fontColor($r('sys.color.font_secondary')).width('100%').margin({ bottom: 8 })
+  }
+
   build() {
     Column({ space: 14 }) {
-      Column({ space: 0 }) {
-        this.ToggleRow('接收服务', '允许已配对设备向本机发送文件', this.receiverEnabled, this.onReceiverChanged)
-        Divider().color($r('app.color.divider'))
-        this.ToggleRow('自动发现', '前台快速扫描，后台空闲时自动降频', this.discoveryEnabled, this.onDiscoveryChanged)
-        Divider().color($r('app.color.divider'))
-        this.ToggleRow('已配对设备自动接收', '陌生设备仍需要六位码确认',
-          this.autoReceiveTrustedEnabled, this.onAutoReceiveChanged)
-        Divider().color($r('app.color.divider'))
-        this.ToggleRow('后台传输保护', '仅在活动传输期间启用长时任务',
-          this.backgroundProtectionEnabled, this.onBackgroundChanged)
-        Divider().color($r('app.color.divider'))
-        this.ActionRow('诊断信息', '不包含文件内容、完整路径或局域网地址', '复制', this.onCopyDiagnostics)
-        Divider().color($r('app.color.divider'))
-        this.ActionRow('接收目录', this.receiveDirectoryLabel(), '检查', this.onCheckDownload)
-        Divider().color($r('app.color.divider'))
-        this.ActionRow('临时传输空间', '应用私有 · 未完成任务可恢复', '清除', this.onClearStaging)
-        Divider().color($r('app.color.divider'))
-        this.NavigationRow('局域网体检', '检查 Wi-Fi 频段、信号与发现报文收发', this.onOpenNetworkDiagnosis)
-        Divider().color($r('app.color.divider'))
-        this.NavigationRow('网络服务',
-          `UDP ${this.udpPort} · 传输 TCP ${this.tcpPort} · 投屏 TCP ${this.castPort} · ` +
-          `${this.networkServiceReady ? '运行正常' : '已关闭'}`,
-          this.onEditPorts)
-        Divider().color($r('app.color.divider'))
-        this.NavigationRow('投屏设置',
-          `${this.resolutionLabel()} · ${this.castFrameRate}P · HarmonyOS 设备投屏到 Mac`,
-          this.onEditCast)
-        Divider().color($r('app.color.divider'))
-        this.NavigationRow('投屏网络测试', '测试本机到 Mac 的延迟、抖动和上行吞吐',
-          this.onOpenCastNetworkTest)
-      }.width('100%').padding({ left: 18, right: 18 }).backgroundColor($r('app.color.surface_translucent'))
-        .borderRadius(22).border({ width: 1, color: $r('app.color.border_subtle') })
-      Row() {
-        Column({ space: 4 }) {
-          Text('隐私与本地数据').fontSize(15).fontWeight(FontWeight.Bold).fontColor($r('app.color.text_primary'))
-          Text('无账号 · 无云端 · 配对关系仅保存在本机').fontSize(11).fontColor($r('app.color.text_secondary'))
-        }.alignItems(HorizontalAlign.Start)
-        Blank()
-        Button('查看隐私政策').fontSize(12).onClick(this.onOpenPrivacy)
-      }.width('100%').padding(18).backgroundColor($r('app.color.surface_translucent')).borderRadius(22)
-        .border({ width: 1, color: $r('app.color.border_subtle') })
+      AppearanceCard()
+      Column() {
+        this.SectionTitle($r('app.string.ui_settings_transfers'))
+        Column() {
+          this.ToggleRow($r('app.string.ui_receive_service'), $r('app.string.ui_allow_paired_devices_to_send_files_to_this_device'), this.receiverEnabled, this.onReceiverChanged)
+          Divider().color($r('sys.color.comp_divider'))
+          this.ToggleRow($r('app.string.ui_device_discovery'), $r('app.string.ui_fast_discovery_in_foreground_reduced_scanning_while_idle'), this.discoveryEnabled, this.onDiscoveryChanged)
+          Divider().color($r('sys.color.comp_divider'))
+          this.ToggleRow($r('app.string.ui_auto_accept_from_paired_devices'), $r('app.string.ui_unknown_devices_still_require_a_six_digit_pairing_code'),
+            this.autoReceiveTrustedEnabled, this.onAutoReceiveChanged)
+          Divider().color($r('sys.color.comp_divider'))
+          this.ToggleRow($r('app.string.ui_background_transfer_protection'), $r('app.string.ui_run_background_tasks_only_during_active_transfers'),
+            this.backgroundProtectionEnabled, this.onBackgroundChanged)
+          Divider().color($r('sys.color.comp_divider'))
+          this.ActionRow($r('app.string.ui_receive_folder'), this.receiveDirectoryLabel(), $r('app.string.ui_check'), this.onCheckDownload)
+          Divider().color($r('sys.color.comp_divider'))
+          this.ActionRow($r('app.string.ui_transfer_staging'), $r('app.string.ui_app_private_unfinished_tasks_can_be_resumed'), $r('app.string.ui_clear'), this.onClearStaging, true)
+        }.width('100%').padding({ left: 16, right: 16 })
+          .backgroundColor($r('sys.color.comp_background_primary')).borderRadius(18)
+      }.width('100%').alignItems(HorizontalAlign.Start)
+      Column() {
+        this.SectionTitle($r('app.string.ui_settings_network_cast'))
+        Column() {
+          this.NavigationRow($r('app.string.ui_lan_diagnostics'), $r('app.string.ui_check_wi_fi_band_signal_and_discovery_messages'), this.onOpenNetworkDiagnosis)
+          Divider().color($r('sys.color.comp_divider'))
+          this.NavigationRow($r('app.string.ui_network_services'),
+            $r('app.string.ui_network_summary', this.udpPort, this.tcpPort, this.castPort,
+              this.localized(this.networkServiceReady ? $r('app.string.ui_service_running') : $r('app.string.ui_service_stopped'))),
+            this.onEditPorts)
+          Divider().color($r('sys.color.comp_divider'))
+          this.NavigationRow($r('app.string.ui_screen_casting'),
+            $r('app.string.ui_cast_summary', this.resolutionLabel(), this.castFrameRate),
+            this.onEditCast)
+          Divider().color($r('sys.color.comp_divider'))
+          this.NavigationRow($r('app.string.ui_casting_network_test'), $r('app.string.ui_test_latency_jitter_and_upload_throughput_to_your_mac'),
+            this.onOpenCastNetworkTest)
+        }.width('100%').padding({ left: 16, right: 16 })
+          .backgroundColor($r('sys.color.comp_background_primary')).borderRadius(18)
+      }.width('100%').alignItems(HorizontalAlign.Start)
+      Column() {
+        this.SectionTitle($r('app.string.ui_privacy_local_data'))
+        Column() {
+          this.ActionRow($r('app.string.ui_diagnostics'), $r('app.string.ui_excludes_file_contents_full_paths_and_lan_addresses'), $r('app.string.ui_copy'), this.onCopyDiagnostics)
+          Divider().color($r('sys.color.comp_divider'))
+          this.ActionRow($r('app.string.ui_privacy_policy'), $r('app.string.ui_no_account_no_cloud_pairings_stay_on_this_device'), $r('app.string.ui_settings_open'), this.onOpenPrivacy)
+        }.width('100%').padding({ left: 16, right: 16 })
+          .backgroundColor($r('sys.color.comp_background_primary')).borderRadius(18)
+      }.width('100%').alignItems(HorizontalAlign.Start)
     }.width('100%')
   }
 
   private resolutionLabel(): string {
-    if (this.castResolution === '720p') return '720P 级'
-    if (this.castResolution === '2k') return '2K 级'
-    return '1080P 级'
+    if (this.castResolution === '720p') return '720P'
+    if (this.castResolution === '2k') return '2K'
+    return '1080P'
   }
 
   @Builder
-  private ToggleRow(title: string, subtitle: string, enabled: boolean, onChange: (value: boolean) => void) {
+  private ToggleRow(title: ResourceStr, subtitle: ResourceStr, enabled: boolean, onChange: (value: boolean) => void) {
     Row() {
       Column({ space: 4 }) {
-        Text(title).fontSize(15).fontWeight(FontWeight.Bold).fontColor($r('app.color.text_primary'))
-        Text(subtitle).fontSize(11).fontColor($r('app.color.text_secondary'))
+        Text(title).fontSize(15).fontWeight(FontWeight.Bold).fontColor($r('sys.color.font_primary'))
+        Text(subtitle).fontSize(11).fontColor($r('sys.color.font_secondary'))
       }.alignItems(HorizontalAlign.Start).layoutWeight(1)
       Blank()
       Toggle({ type: ToggleType.Switch, isOn: enabled }).width(46).height(24)
         .selectedColor($r('app.color.accent')).onChange(onChange)
-        .accessibilityText(title)
-        .accessibilityDescription(`${subtitle}，当前${enabled ? '开启' : '关闭'}`)
+        .accessibilityText(this.localized(title))
+        .accessibilityDescription(this.localized(subtitle))
     }.width('100%').height(72)
   }
 
   @Builder
-  private ActionRow(title: string, subtitle: string, action: string, onClick: () => void) {
+  private ActionRow(title: ResourceStr, subtitle: ResourceStr, action: ResourceStr, onClick: () => void, destructive: boolean = false) {
     Row() {
       Column({ space: 4 }) {
-        Text(title).fontSize(15).fontWeight(FontWeight.Bold).fontColor($r('app.color.text_primary'))
-        Text(subtitle).fontSize(11).fontColor($r('app.color.text_secondary'))
+        Text(title).fontSize(15).fontWeight(FontWeight.Bold).fontColor($r('sys.color.font_primary'))
+        Text(subtitle).fontSize(11).fontColor($r('sys.color.font_secondary'))
       }.alignItems(HorizontalAlign.Start).layoutWeight(1)
       Blank()
-      Button(action).fontSize(12).fontColor(action === '清除' ? $r('app.color.danger') : $r('app.color.accent'))
-        .backgroundColor(action === '清除' ? $r('app.color.danger_surface') : $r('app.color.accent_surface'))
+      Button(action).fontSize(12).fontColor(destructive ? $r('app.color.danger') : $r('app.color.accent'))
+        .backgroundColor(destructive ? $r('app.color.danger_surface') : $r('app.color.accent_surface'))
         .borderRadius(15).onClick(onClick)
-        .accessibilityText(`${action}${title}`)
+        .accessibilityText(this.localized(title))
     }.width('100%').height(72)
   }
 
-  private receiveDirectoryLabel(): string {
-    if (!this.downloadDirectoryReady) return '尚未就绪 · 点击检查'
-    return this.downloadDirectoryPublic ? 'Download/HM互传 · 文件管理器中可见' :
-      '应用内接收目录 · 本机不支持写入公共下载目录'
+  private receiveDirectoryLabel(): Resource {
+    if (!this.downloadDirectoryReady) return $r('app.string.ui_receive_not_ready')
+    return this.downloadDirectoryPublic ? $r('app.string.ui_receive_public') :
+      $r('app.string.ui_receive_private')
   }
 
   @Builder
-  private NavigationRow(title: string, subtitle: string, onClick: () => void) {
+  private NavigationRow(title: ResourceStr, subtitle: ResourceStr, onClick: () => void) {
     Row() {
       Column({ space: 4 }) {
-        Text(title).fontSize(15).fontWeight(FontWeight.Bold).fontColor($r('app.color.text_primary'))
-        Text(subtitle).fontSize(11).fontColor($r('app.color.text_secondary'))
+        Text(title).fontSize(15).fontWeight(FontWeight.Bold).fontColor($r('sys.color.font_primary'))
+        Text(subtitle).fontSize(11).fontColor($r('sys.color.font_secondary'))
       }.alignItems(HorizontalAlign.Start).layoutWeight(1)
       Blank()
-      Text('›').fontSize(24).fontColor($r('app.color.text_secondary'))
+      Text('›').fontSize(24).fontColor($r('sys.color.font_secondary'))
     }.width('100%').height(72).onClick(onClick)
-      .accessibilityText(title).accessibilityDescription(`${subtitle}，点按打开`)
+      .accessibilityText(this.localized(title)).accessibilityDescription(this.localized(subtitle))
   }
 }

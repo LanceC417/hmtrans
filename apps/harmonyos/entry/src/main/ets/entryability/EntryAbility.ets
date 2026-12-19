@@ -1,3 +1,4 @@
+import { AppearanceSettings } from '../common/AppearanceSettings';
 import { StartupWindow } from './StartupWindow';
 import { AbilityConstant, UIAbility, Want } from '@kit.AbilityKit'
 import { backgroundTaskManager } from '@kit.BackgroundTasksKit'
@@ -44,7 +45,7 @@ export default class EntryAbility extends UIAbility {
   onWindowStageCreate(windowStage: window.WindowStage): void {
     this.startupWindow.begin(windowStage);
     windowStage.getMainWindow().then((mainWindow: window.Window) => {
-      mainWindow.setWindowLayoutFullScreen(true).catch(() => {})
+      // 保留系统安全区布局。一级页仅扩展滚动视口与底部 Dock，标题不能进入状态栏。
       mainWindow.setWindowSystemBarProperties({
         statusBarColor: '#00000000',
         navigationBarColor: '#00000000',
@@ -60,6 +61,7 @@ export default class EntryAbility extends UIAbility {
       // UI 已加载完成：只查询通知授权状态（不弹框）。
       // 真正的授权申请安排在首次开始传输时（BackgroundTransferService.syncTransferTasks），
       // 避免冷启动就把系统授权框压在隐私确认流程上。
+      AppearanceSettings.restore(this.context);
       this.refreshNotificationPermission()
     })
   }

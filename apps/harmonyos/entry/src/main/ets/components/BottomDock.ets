@@ -14,6 +14,12 @@ export struct BottomDock {
   @Param activePage: string = 'connection'
   @Param onPageChanged: (page: string) => void = (_page: string) => {}
 
+  private localized(value: ResourceStr): string {
+    if (typeof value === 'string') return value;
+    try { return this.getUIContext().getHostContext()!.resourceManager.getStringSync(value.id); }
+    catch (_) { return ''; }
+  }
+
   build() {
     HdsTabs({ barPosition: BarPosition.End, index: this.pageIndex() }) {
       TabContent() { this.TransparentTabContent() }
@@ -74,26 +80,26 @@ export struct BottomDock {
 
   @Builder
   private ConnectionTab() {
-    this.DockItem('连接', 'connection')
+    this.DockItem($r('app.string.ui_connect'), 'connection')
   }
 
   @Builder
   private HistoryTab() {
-    this.DockItem('历史', 'history')
+    this.DockItem($r('app.string.ui_history'), 'history')
   }
 
   @Builder
   private SettingsTab() {
-    this.DockItem('设置', 'settings')
+    this.DockItem($r('app.string.ui_settings_4'), 'settings')
   }
 
   @Builder
-  private DockItem(label: string, page: string) {
+  private DockItem(label: ResourceStr, page: string) {
     Column({ space: 1 }) {
       this.DockIcon(page)
       Text(label).fontSize(10)
         .fontWeight(this.activePage === page ? FontWeight.Bold : FontWeight.Regular)
-        .fontColor(this.activePage === page ? $r('app.color.accent') : $r('app.color.text_secondary'))
+        .fontColor(this.activePage === page ? $r('app.color.accent') : $r('sys.color.font_secondary'))
     }
     .width(66).height(44).justifyContent(FlexAlign.Center)
     // 自定义 tabBar 的点击直接驱动业务页面，不等待 HdsTabs 的切换动画结束；
@@ -104,21 +110,21 @@ export struct BottomDock {
         this.onPageChanged(page)
       }
     })
-    .accessibilityText(label)
-    .accessibilityDescription(`切换到${label}页面`)
+    .accessibilityText(this.localized(label))
+
   }
 
   @Builder
   private DockIcon(page: string) {
     if (page === 'connection') {
       Image(this.activePage === page ? $r('app.media.icon_nav_connection_active') : $r('app.media.icon_nav_connection'))
-        .width(21).height(21).accessibilityText('连接')
+        .width(21).height(21).accessibilityText($r('app.string.ui_connect'))
     } else if (page === 'history') {
       Image(this.activePage === page ? $r('app.media.icon_nav_history_active') : $r('app.media.icon_nav_history'))
-        .width(21).height(21).accessibilityText('历史')
+        .width(21).height(21).accessibilityText($r('app.string.ui_history'))
     } else {
       Image(this.activePage === page ? $r('app.media.icon_nav_settings_active') : $r('app.media.icon_nav_settings'))
-        .width(21).height(21).accessibilityText('设置')
+        .width(21).height(21).accessibilityText($r('app.string.ui_settings_4'))
     }
   }
 

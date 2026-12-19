@@ -79,31 +79,31 @@ export struct PadConnectionPage {
       Row({ space: 8 }) {
         Image($r('app.media.icon_wifi_discovery')).width(18).height(18)
           .accessibilityText('Wi-Fi')
-        Text(this.networkName).fontSize(15).fontWeight(FontWeight.Bold).fontColor($r('app.color.text_primary'))
+        Text(this.networkName).fontSize(15).fontWeight(FontWeight.Bold).fontColor($r('sys.color.font_primary'))
           .layoutWeight(1).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
         Text(this.localIp.length > 0 ? this.localIp : '获取地址中')
-          .fontSize(11).fontColor($r('app.color.text_secondary')).maxLines(1)
+          .fontSize(11).fontColor($r('sys.color.font_secondary')).maxLines(1)
       }.width('100%')
-      Divider().strokeWidth(1).color($r('app.color.border_subtle'))
+      Divider().strokeWidth(1).color($r('sys.color.comp_divider'))
       Row({ space: 14 }) {
         Column({ space: 4 }) {
-          Text('本机配对码').fontSize(11).fontColor($r('app.color.text_secondary'))
+          Text('本机配对码').fontSize(11).fontColor($r('sys.color.font_secondary'))
           Text(this.pairingCode).fontSize(22).fontWeight(FontWeight.Bold).fontColor($r('app.color.accent'))
             .letterSpacing(2)
         }.alignItems(HorizontalAlign.Start).layoutWeight(1)
         Stack() {
           Progress({ value: this.pairingSeconds, total: 180, type: ProgressType.Ring })
             .width(46).height(46).color($r('app.color.accent'))
-          Text(`${this.pairingSeconds}`).fontSize(12).fontWeight(FontWeight.Bold).fontColor($r('app.color.text_primary'))
+          Text(`${this.pairingSeconds}`).fontSize(12).fontWeight(FontWeight.Bold).fontColor($r('sys.color.font_primary'))
         }.width(46).height(46).onClick(this.onRegenerateCode)
           .accessibilityText(`配对码剩余 ${this.pairingSeconds} 秒`)
           .accessibilityDescription('点按立即生成新的六位配对码')
       }.width('100%')
-      Text('在对方 Mac 输入六位码完成首次配对').fontSize(10).fontColor($r('app.color.text_secondary')).width('100%')
+      Text('在对方 Mac 输入六位码完成首次配对').fontSize(10).fontColor($r('sys.color.font_secondary')).width('100%')
     }
-    .width('100%').padding(16).backgroundColor($r('app.color.surface_translucent'))
+    .width('100%').padding(16).backgroundColor($r('sys.color.comp_background_primary'))
     .backgroundBlurStyle(BlurStyle.COMPONENT_REGULAR).borderRadius(20)
-    .border({ width: 1, color: $r('app.color.border_subtle') })
+    .border({ width: 1, color: $r('sys.color.comp_divider') })
   }
 
   @Builder
@@ -111,8 +111,8 @@ export struct PadConnectionPage {
     Row({ space: 12 }) {
       Column({ space: 4 }) {
         Text(this.castState === 'casting' ? '正在投屏' : this.castState === 'failed' ? '投屏异常' : '正在建立投屏')
-          .fontSize(15).fontWeight(FontWeight.Bold).fontColor($r('app.color.text_primary'))
-        Text(this.castDetail).fontSize(11).fontColor($r('app.color.text_secondary')).maxLines(2)
+          .fontSize(15).fontWeight(FontWeight.Bold).fontColor($r('sys.color.font_primary'))
+        Text(this.castDetail).fontSize(11).fontColor($r('sys.color.font_secondary')).maxLines(2)
         if (this.castStatistics.length > 0) {
           Text(this.castStatistics).fontSize(10).fontColor($r('app.color.accent'))
         }
@@ -120,27 +120,27 @@ export struct PadConnectionPage {
       Button(this.castState === 'failed' ? '关闭' : '停止投屏')
         .fontSize(12).fontColor($r('app.color.danger')).backgroundColor($r('app.color.danger_surface'))
         .borderRadius(14).onClick(this.onStopCast)
-    }.width('100%').padding(16).backgroundColor($r('app.color.surface_translucent'))
-      .borderRadius(18).border({ width: 1, color: $r('app.color.border_subtle') })
+    }.width('100%').padding(16).backgroundColor($r('sys.color.comp_background_primary'))
+      .borderRadius(18).border({ width: 1, color: $r('sys.color.comp_divider') })
   }
 
   @Builder
   private NetworkCard() {
     Column({ space: 7 }) {
-      Text('当前网络').fontSize(13).fontColor($r('app.color.text_secondary')).width('100%')
+      Text('当前网络').fontSize(13).fontColor($r('sys.color.font_secondary')).width('100%')
       Row({ space: 8 }) {
         Image($r('app.media.icon_wifi_discovery')).width(22).height(22)
           .accessibilityText('Wi-Fi')
-        Text(this.networkName).fontSize(19).fontWeight(FontWeight.Bold).fontColor($r('app.color.text_primary'))
+        Text(this.networkName).fontSize(19).fontWeight(FontWeight.Bold).fontColor($r('sys.color.font_primary'))
       }.width('100%')
       Text(this.localIp.length > 0 ? this.localIp : '正在获取本机地址')
-        .fontSize(12).fontColor($r('app.color.text_secondary')).width('100%')
+        .fontSize(12).fontColor($r('sys.color.font_secondary')).width('100%')
     }
     .width('49%').height(124).padding(18)
     .justifyContent(FlexAlign.Center).alignItems(HorizontalAlign.Start)
-    .backgroundColor($r('app.color.surface_translucent'))
+    .backgroundColor($r('sys.color.comp_background_primary'))
     .backgroundBlurStyle(BlurStyle.COMPONENT_REGULAR).borderRadius(20)
-    .border({ width: 1, color: $r('app.color.border_subtle') })
+    .border({ width: 1, color: $r('sys.color.comp_divider') })
   }
 
   /** 发送目标由已选中的连接设备决定，与 Mac 连接页逻辑一致。 */
@@ -150,11 +150,11 @@ export struct PadConnectionPage {
       Text('+').fontSize(38).fontColor($r('app.color.accent_strong')).textAlign(TextAlign.Center)
         .width(56).height(56).backgroundColor($r('app.color.accent_soft_surface')).borderRadius(28)
       Text(this.selectedDeviceName.length > 0 ? '点击选择文件或文件夹并发送' : '暂无已连接设备')
-        .fontSize(17).fontWeight(FontWeight.Bold).fontColor($r('app.color.text_primary')).textAlign(TextAlign.Center)
+        .fontSize(17).fontWeight(FontWeight.Bold).fontColor($r('sys.color.font_primary')).textAlign(TextAlign.Center)
       Text(this.selectedDeviceName.length > 0 ? `发送给 ${this.selectedDeviceName}` : '请先在上方完成发现、配对并选择设备')
-        .fontSize(12).fontColor($r('app.color.text_secondary')).textAlign(TextAlign.Center).maxLines(2)
+        .fontSize(12).fontColor($r('sys.color.font_secondary')).textAlign(TextAlign.Center).maxLines(2)
     }
-    .width('100%').height(230).justifyContent(FlexAlign.Center).backgroundColor($r('app.color.surface_primary'))
+    .width('100%').height(230).justifyContent(FlexAlign.Center).backgroundColor($r('sys.color.comp_background_primary'))
     .borderRadius(24).border({ width: 2, color: $r('app.color.accent'), style: BorderStyle.Dashed })
     .enabled(this.selectedDeviceName.length > 0)
     .onClick(this.onSelectFile)
@@ -172,38 +172,38 @@ export struct PadConnectionPage {
   private PairingCard() {
     Row({ space: 18 }) {
       Column({ space: 7 }) {
-        Text('本机配对码').fontSize(13).fontColor($r('app.color.text_secondary'))
+        Text('本机配对码').fontSize(13).fontColor($r('sys.color.font_secondary'))
         Text(this.pairingCode).fontSize(26).fontWeight(FontWeight.Bold).fontColor($r('app.color.accent')).letterSpacing(3)
-        Text('在对方 Mac 输入六位码完成首次配对').fontSize(11).fontColor($r('app.color.text_secondary'))
+        Text('在对方 Mac 输入六位码完成首次配对').fontSize(11).fontColor($r('sys.color.font_secondary'))
       }.alignItems(HorizontalAlign.Start).layoutWeight(1)
       Stack() {
         Progress({ value: this.pairingSeconds, total: 180, type: ProgressType.Ring })
           .width(58).height(58).color($r('app.color.accent'))
         Column({ space: 0 }) {
-          Text(`${this.pairingSeconds}`).fontSize(13).fontWeight(FontWeight.Bold).fontColor($r('app.color.text_primary'))
-          Text('秒').fontSize(9).fontColor($r('app.color.text_secondary'))
+          Text(`${this.pairingSeconds}`).fontSize(13).fontWeight(FontWeight.Bold).fontColor($r('sys.color.font_primary'))
+          Text('秒').fontSize(9).fontColor($r('sys.color.font_secondary'))
         }
       }.width(58).height(58).onClick(this.onRegenerateCode)
         .accessibilityText(`配对码剩余 ${this.pairingSeconds} 秒`)
         .accessibilityDescription('点按立即生成新的六位配对码')
     }
     .width('49%').height(124).padding(18)
-    .backgroundColor($r('app.color.surface_translucent')).backgroundBlurStyle(BlurStyle.COMPONENT_REGULAR)
-    .borderRadius(20).border({ width: 1, color: $r('app.color.border_subtle') })
+    .backgroundColor($r('sys.color.comp_background_primary')).backgroundBlurStyle(BlurStyle.COMPONENT_REGULAR)
+    .borderRadius(20).border({ width: 1, color: $r('sys.color.comp_divider') })
   }
 
   @Builder
   private NearbyDevicesCard() {
     Column({ space: 10 }) {
       Row() {
-        Text('附近设备').fontSize(17).fontWeight(FontWeight.Bold).fontColor($r('app.color.text_primary'))
+        Text('附近设备').fontSize(17).fontWeight(FontWeight.Bold).fontColor($r('sys.color.font_primary'))
         Blank()
         Text(`${this.totalDeviceCount()} 台`)
-          .fontSize(12).fontColor($r('app.color.text_secondary'))
+          .fontSize(12).fontColor($r('sys.color.font_secondary'))
       }.width('100%')
       if (this.totalDeviceCount() === 0) {
         Text('暂无设备，正在通过局域网自动发现')
-          .fontSize(12).fontColor($r('app.color.text_secondary')).width('100%').height(54).textAlign(TextAlign.Center)
+          .fontSize(12).fontColor($r('sys.color.font_secondary')).width('100%').height(54).textAlign(TextAlign.Center)
       } else if (this.totalDeviceCount() > DEVICE_ICON_GRID_THRESHOLD) {
         this.DeviceIconGrid()
       } else {
@@ -227,8 +227,8 @@ export struct PadConnectionPage {
         .width('100%')
       }
     }
-    .width('100%').padding(14).backgroundColor($r('app.color.surface_translucent')).borderRadius(20)
-    .border({ width: 1, color: $r('app.color.border_subtle') })
+    .width('100%').padding(14).backgroundColor($r('sys.color.comp_background_primary')).borderRadius(20)
+    .border({ width: 1, color: $r('sys.color.comp_divider') })
   }
 
   /**
@@ -273,7 +273,7 @@ export struct PadConnectionPage {
           Text('✓').fontSize(9).fontWeight(FontWeight.Bold).fontColor('#FFFFFF')
         }
         .width(16).height(16).borderRadius(8).backgroundColor($r('app.color.success'))
-        .border({ width: 1.5, color: $r('app.color.surface_primary') })
+        .border({ width: 1.5, color: $r('sys.color.comp_background_primary') })
       }
     }
     .margin({ right: 14, bottom: 6 })
@@ -330,21 +330,21 @@ export struct PadConnectionPage {
   private statusColor(state: string): ResourceColor {
     if (state === 'alive') return $r('app.color.success')
     if (state === 'reachable' || state === 'connecting') return $r('app.color.device_reachable_text')
-    if (state === 'offline' || state === 'unavailable') return $r('app.color.device_offline_text')
+    if (state === 'offline' || state === 'unavailable') return $r('sys.color.font_tertiary')
     return $r('app.color.accent')
   }
 
   private statusSurface(state: string): ResourceColor {
     if (state === 'alive') return $r('app.color.state_connected_surface')
     if (state === 'reachable' || state === 'connecting') return $r('app.color.device_reachable_surface')
-    if (state === 'offline' || state === 'unavailable') return $r('app.color.device_offline_surface')
+    if (state === 'offline' || state === 'unavailable') return $r('sys.color.comp_background_secondary')
     return $r('app.color.accent_surface')
   }
 
   private statusBorder(state: string, selected: boolean): ResourceColor {
     if (state === 'alive') return selected ? $r('app.color.success') : $r('app.color.state_connected_border')
     if (state === 'reachable' || state === 'connecting') return $r('app.color.device_reachable_border')
-    if (state === 'offline' || state === 'unavailable') return $r('app.color.device_offline_border')
+    if (state === 'offline' || state === 'unavailable') return $r('sys.color.comp_divider')
     return $r('app.color.accent')
   }
 
@@ -377,7 +377,7 @@ export struct PadConnectionPage {
   private DeviceDetailCard(device: DeviceInfo, state: string) {
     Column({ space: 12 }) {
       Text(device.deviceName).fontSize(17).fontWeight(FontWeight.Medium)
-        .fontColor($r('app.color.text_primary')).textAlign(TextAlign.Center)
+        .fontColor($r('sys.color.font_primary')).textAlign(TextAlign.Center)
         .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
         .width('100%')
       Scroll() {
@@ -389,13 +389,13 @@ export struct PadConnectionPage {
           .width(56).height(56).borderRadius(28)
           .backgroundColor(this.statusSurface(state))
           .border({ width: 1, color: this.statusBorder(state, false) })
-          Text(this.systemVersionLabel(device)).fontSize(12).fontColor($r('app.color.text_secondary'))
+          Text(this.systemVersionLabel(device)).fontSize(12).fontColor($r('sys.color.font_secondary'))
             .textAlign(TextAlign.Center)
           Text(this.deviceStatus(device, state))
             .fontSize(13).fontWeight(FontWeight.Medium).fontColor(this.statusColor(state)).textAlign(TextAlign.Center)
           if (state === 'offline') {
             Text('请在对方设备打开 HM互传，上线后会自动连接。')
-              .fontSize(12).fontColor($r('app.color.text_secondary'))
+              .fontSize(12).fontColor($r('sys.color.font_secondary'))
               .textAlign(TextAlign.Center).padding({ top: 4 })
           }
         }.width('100%')
@@ -447,7 +447,7 @@ export struct PadConnectionPage {
   @Builder
   private DetailDivider() {
     Divider().vertical(true).height(20).strokeWidth(0.5)
-      .color($r('app.color.text_secondary')).opacity(0.35).hitTestBehavior(HitTestMode.None)
+      .color($r('sys.color.font_secondary')).opacity(0.35).hitTestBehavior(HitTestMode.None)
   }
 
   @Builder
@@ -469,8 +469,8 @@ export struct PadConnectionPage {
       Image(device.platform === 'macOS' ? $r('app.media.device_macbook') : $r('app.media.device_matepad'))
         .width(34).height(34).borderRadius(10).colorFilter(this.deviceImageFilter(state))
       Column({ space: 3 }) {
-        Text(device.deviceName).fontSize(13).fontWeight(FontWeight.Bold).fontColor($r('app.color.text_primary')).maxLines(1)
-        Text(this.systemVersionLabel(device)).fontSize(9).fontColor($r('app.color.text_secondary')).maxLines(1)
+        Text(device.deviceName).fontSize(13).fontWeight(FontWeight.Bold).fontColor($r('sys.color.font_primary')).maxLines(1)
+        Text(this.systemVersionLabel(device)).fontSize(9).fontColor($r('sys.color.font_secondary')).maxLines(1)
         Text(this.deviceStatus(device, state))
           .fontSize(10).fontColor(this.statusColor(state)).maxLines(1)
       }.alignItems(HorizontalAlign.Start).layoutWeight(1)

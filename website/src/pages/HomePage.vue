@@ -19,7 +19,7 @@
     <aside class="site-notice" aria-label="发布状态">
       <div>
         <strong>v0.3.8 更新</strong>
-        <span>优化 HarmonyOS 的沉浸光感，并给三个主页面的滚动内容留出胶囊上方的操作空间。Mac 同步版本，HarmonyOS 可下载版本以应用市场为准。</span>
+        <span>整理了鸿蒙界面的操作空间，列表滑到底也能点到最后一项。Mac 版已更新，鸿蒙可下载版本以华为应用市场为准。</span>
       </div>
       <a href="/connection-help.html">连不上时先看这里</a>
     </aside>
@@ -27,12 +27,12 @@
     <main id="main-content">
       <section class="hero">
         <div class="hero-copy">
-          <p class="eyebrow">macOS 与 HarmonyOS 的原文件互传和本地投屏工具</p>
+          <p class="eyebrow">Mac 和鸿蒙手机之间，直接传文件</p>
           <h1>HM互传</h1>
-          <p class="lead">同一 Wi-Fi 下，Mac 和 HarmonyOS 手机、平板可以直接发现并互传原文件；HarmonyOS 设备经系统授权后，还可以把实时画面加密投放到 Mac。不上传云端，不依赖跨生态账号。</p>
+          <p class="lead">把手机拍的视频发到 Mac 剪辑，或把电脑上的整个文件夹发给鸿蒙手机、平板。两端连到同一局域网就能互传原文件，不用登录，也不用上传网盘。演示时，还能把鸿蒙画面投到 Mac。</p>
           <div class="hero-actions">
             <a class="button primary" href="https://github.com/LanceC417/HMTrans/releases/latest/download/HMTrans.dmg">下载 Mac 版</a>
-            <a class="button secondary" href="https://github.com/LanceC417/HMTrans/releases">GitHub 下载页</a>
+            <a class="button secondary" href="https://github.com/LanceC417/HMTrans/releases">查看其他版本</a>
             <a class="button secondary" href="https://github.com/LanceC417/HMTrans">查看源码</a>
           </div>
         </div>
@@ -63,55 +63,55 @@
           <span>Mac 版 v0.3.8 · HarmonyOS 版以华为应用市场显示为准</span>
         </div>
         <div>
-          <strong>传输方式</strong>
-          <span>局域网 UDP 发现 + TCP 文件流与保活 + HMCS 加密投屏</span>
+          <strong>连接方式</strong>
+          <span>同一局域网直连；文件不经过云端，投屏画面加密传输</span>
         </div>
         <div>
-          <strong>完整性</strong>
-          <span>SHA-256 校验通过后标记成功</span>
+          <strong>收到了才算完成</strong>
+          <span>接收端核对文件完整后，才显示传输成功</span>
         </div>
       </section>
 
       <section id="features" class="section">
         <div class="section-heading">
-          <p class="eyebrow">为什么做它</p>
-          <h2>让 Mac 和 HarmonyOS 设备互传原文件，也能本地投屏</h2>
+          <p class="eyebrow">主要功能</p>
+          <h2>从传照片、传文件夹，到把手机投到 Mac</h2>
         </div>
         <div class="feature-grid">
           <article class="feature-card">
             <div class="feature-icon">01</div>
-            <h3>局域网直传</h3>
-            <p>设备在同一 Wi-Fi 下自动发现，文件在两端之间直接传输，不经过第三方服务器。</p>
+            <h3>不需要网盘中转</h3>
+            <p>两端打开 HM互传，在同一局域网内查找对方。第一次用六位码配对，之后可以重连已配对设备。</p>
           </article>
           <article class="feature-card">
             <div class="feature-icon">02</div>
-            <h3>保留原文件</h3>
-            <p>面向图片、视频、文档和工程文件等场景，保留文件原样；兼容版本之间可按原目录结构直传文件夹，无需压成 ZIP。</p>
+            <h3>视频不压缩，文件夹不打包</h3>
+            <p>照片、视频、文档和工程文件照原样发送。两端版本都支持文件夹互传时，子目录会一起保留，不用先压成 ZIP。</p>
           </article>
           <article class="feature-card">
             <div class="feature-icon">03</div>
-            <h3>双端原生</h3>
-            <p>macOS 使用 SwiftUI / AppKit，HarmonyOS 使用 ArkTS / ArkUI，优先贴近系统体验。</p>
+            <h3>用熟悉的方式发送</h3>
+            <p>Mac 上可以把文件拖进去，鸿蒙上通过系统文件选择器选文件。</p>
           </article>
           <article class="feature-card">
             <div class="feature-icon">04</div>
-            <h3>传输可见</h3>
-            <p>当前传输和历史记录展示方向、进度、速度、大小、格式和结果，失败原因可追踪。</p>
+            <h3>进度和失败原因看得见</h3>
+            <p>在「历史」里看这次发送到哪了，传完后也能回查。失败时可以查看原因，再决定是否重试。</p>
           </article>
           <article class="feature-card">
             <div class="feature-icon">05</div>
-            <h3>可恢复与多设备</h3>
-            <p>支持暂停、继续、取消和断点恢复，可为多个已连接设备分别传输。</p>
+            <h3>传到一半，可以继续</h3>
+            <p>需要时暂停或取消。发生短暂断线时，重新连接后可继续支持断点恢复的任务，也可以分别向多台已连接设备发送。</p>
           </article>
           <article class="feature-card">
             <div class="feature-icon">06</div>
-            <h3>本地隐私</h3>
-            <p>无账号、无云端；应用自己的隐私确认完成后才启动局域网服务，发送内容只来自用户主动选择。</p>
+            <h3>选了什么，就发什么</h3>
+            <p>不需要账号。确认隐私说明后才启动局域网服务，发送的文件由你亲自选。</p>
           </article>
           <article class="feature-card">
             <div class="feature-icon">07</div>
-            <h3>本地加密投屏</h3>
-            <p>HarmonyOS 设备每次经系统录屏授权后发送 H.264 画面，Mac 使用 VideoToolbox 解码；画面不写入文件或历史。</p>
+            <h3>把鸿蒙画面投到 Mac</h3>
+            <p>在鸿蒙设备发起投屏并同意系统录屏提示，就能在 Mac 上看实时画面。画面在局域网内加密传输，不保存录像。</p>
           </article>
         </div>
       </section>
@@ -154,7 +154,7 @@
         <div class="platform-copy">
           <p class="eyebrow">支持平台</p>
           <h2>支持 Mac、HarmonyOS 手机和平板</h2>
-          <p>HM互传优先服务个人设备之间的高频文件流转与本地演示：Mac 上拖拽或选择文件，在 HarmonyOS 手机或平板上接收和查看；需要展示时，可由 HarmonyOS 设备主动投屏到 Mac。</p>
+          <p>Mac 和鸿蒙可以互相发文件；投屏是单向的，只能从鸿蒙设备投到 Mac。</p>
         </div>
         <div class="platform-list" aria-label="平台能力">
           <div class="platform-row">
@@ -177,7 +177,7 @@
       <section id="download" class="section">
         <div class="section-heading">
           <p class="eyebrow">下载</p>
-          <h2>Mac 版直接下载，HarmonyOS 版通过应用市场获取</h2>
+          <h2>在两台设备上装好 HM互传</h2>
         </div>
         <div class="download-grid">
           <article class="download-card">
@@ -185,12 +185,12 @@
               <img src="/site-assets/device-macbook.png" alt="" width="96" height="96" loading="lazy" decoding="async">
               <div>
                 <h3>macOS</h3>
-                <p>v0.3.8，适用于 macOS 26 及以上。安装包仅使用 ad-hoc 本地签名，没有 Developer ID，未经 Apple 公证；首次打开可能需要右键打开或在“隐私与安全性”中允许。</p>
+                <p>v0.3.8，适用于 macOS 26 及以上。安装包使用本地签名，未经 Apple 公证。首次打开若被系统拦住，请查看「系统设置 → 隐私与安全性」。</p>
               </div>
             </div>
             <div class="download-actions">
               <a class="button primary" href="https://github.com/LanceC417/HMTrans/releases/latest/download/HMTrans.dmg">直接下载 DMG</a>
-              <a class="button secondary" href="https://github.com/LanceC417/HMTrans/releases">GitHub Releases</a>
+              <a class="button secondary" href="https://github.com/LanceC417/HMTrans/releases">查看 Mac 版发布记录</a>
             </div>
             <div class="download-note">
               <span>必须在“隐私与安全性 → 本地网络”中允许 HMTrans，否则设备会一直显示未连接。</span>
@@ -216,7 +216,7 @@
       <section class="section roadmap">
         <div class="section-heading">
           <p class="eyebrow">版本状态</p>
-          <h2>v0.3.8：鸿蒙沉浸光感与底部留白</h2>
+          <h2>历次更新做了什么</h2>
         </div>
         <div class="roadmap-grid">
           <article class="roadmap-item active">
@@ -226,8 +226,8 @@
           </article>
           <article class="roadmap-item active">
             <span>v0.2</span>
-            <h3>后台可靠、可控制、可恢复</h3>
-            <p>已完成断点恢复、活动传输后台保护、六位码配对、多设备、任务控制和文件夹还原。</p>
+            <h3>断线可续传，也能暂停和取消</h3>
+            <p>支持六位码配对、向多设备分别发送文件，并可以暂停、继续或取消任务。</p>
           </article>
           <article class="roadmap-item active">
             <span>v0.3</span>
@@ -236,7 +236,7 @@
           </article>
           <article class="roadmap-item active">
             <span>v0.3.3</span>
-            <h3>配对与网络解耦</h3>
+            <h3>断网不会清除配对</h3>
             <p>切换 Wi-Fi 或短暂断网不再清除已保存的配对关系；网络恢复后按已知地址主动找回已配对设备并自动重连，不需要重新输入六位配对码。</p>
           </article>
           <article class="roadmap-item active">
@@ -252,7 +252,7 @@
           <article class="roadmap-item active">
             <span>v0.3.8</span>
             <h3>鸿蒙界面细节</h3>
-            <p>三个主页面滚动到底时都与底部胶囊保留 20 vp 净距；系统提示和确认弹窗的原生材质更通透，底部胶囊保留精致光学档。</p>
+            <p>列表滑到底时，底部导航不会挡住最后一项；同时调整了提示与确认弹窗的显示效果。</p>
           </article>
           <article class="roadmap-item active">
             <span>v0.3.7</span>

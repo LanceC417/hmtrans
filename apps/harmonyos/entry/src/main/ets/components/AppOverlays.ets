@@ -86,7 +86,7 @@ export struct NativePopupHost {
 @Builder
 function dialogActionDivider() {
   Divider().vertical(true).height(20).strokeWidth(0.5)
-    .color($r('app.color.text_secondary')).opacity(0.35).hitTestBehavior(HitTestMode.None)
+    .color($r('sys.color.font_secondary')).opacity(0.35).hitTestBehavior(HitTestMode.None)
 }
 
 /**
@@ -110,7 +110,7 @@ export struct DialogActionButton {
           .fontColor(this.pairedRow ?
             (this.danger && this.available ? $r('app.color.danger') :
               this.primary && this.available ? $r('app.color.accent_strong') :
-              this.available ? $r('app.color.text_primary') : $r('app.color.text_secondary')) : '#FFFFFF')
+              this.available ? $r('sys.color.font_primary') : $r('sys.color.font_secondary')) : '#FFFFFF')
           .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
           .hitTestBehavior(HitTestMode.None)
       }
@@ -146,7 +146,7 @@ export struct InitializationOverlay {
   private PopupBody() {
     Column({ space: 14 }) {
       Text(this.failed ? '启动未完成' : $r('app.string.brand_starting'))
-        .fontSize(17).fontWeight(FontWeight.Medium).textAlign(TextAlign.Center).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).fontColor($r('app.color.text_primary'))
+        .fontSize(17).fontWeight(FontWeight.Medium).textAlign(TextAlign.Center).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).fontColor($r('sys.color.font_primary'))
         .width('100%')
       Scroll() {
         Column({ space: 12 }) {
@@ -154,7 +154,7 @@ export struct InitializationOverlay {
             LoadingProgress().width(36).height(36).color($r('app.color.accent_strong'))
           }
           Text(this.detail).fontSize(13).lineHeight(20)
-            .fontColor($r('app.color.text_secondary')).textAlign(TextAlign.Center).width('100%')
+            .fontColor($r('sys.color.font_secondary')).textAlign(TextAlign.Center).width('100%')
         }.width('100%')
       }.width('100%').constraintSize({ maxHeight: popupBodyHeight(this.measuredHeight) })
         .scrollable(ScrollDirection.Vertical).scrollBar(BarState.Auto)
@@ -185,15 +185,15 @@ export struct PrivacyConsentOverlay {
   @Builder
   private PopupBody() {
     Column({ space: 14 }) {
-      Text('隐私政策提示').fontSize(17).fontWeight(FontWeight.Medium).textAlign(TextAlign.Center).fontColor($r('app.color.text_primary')).width('100%')
+      Text('隐私政策提示').fontSize(17).fontWeight(FontWeight.Medium).textAlign(TextAlign.Center).fontColor($r('sys.color.font_primary')).width('100%')
       Scroll() {
         Column({ space: 14 }) {
           Text('欢迎使用 HM互传。HM互传用于在同一局域网内发现设备、传输文件，并可由你主动把 HarmonyOS 设备屏幕投放到已配对的 Mac。为实现这些功能，应用会在本地使用设备名称、局域网地址、文件名、文件大小、传输结果、保存位置和投屏运行状态等信息。')
-            .fontSize(14).lineHeight(22).fontColor($r('app.color.text_secondary')).width('100%')
+            .fontSize(14).lineHeight(22).fontColor($r('sys.color.font_secondary')).width('100%')
           Text('投屏每次都需要你主动发起并确认系统屏幕采集授权，画面只在局域网内加密传给已配对 Mac，并仅在内存中显示。我们不会将文件、画面或上述信息上传到云端服务器。请阅读并同意隐私政策后继续使用。')
-            .fontSize(14).lineHeight(22).fontColor($r('app.color.text_secondary')).width('100%')
+            .fontSize(14).lineHeight(22).fontColor($r('sys.color.font_secondary')).width('100%')
           Row() {
-            Text('查看').fontSize(14).fontColor($r('app.color.text_secondary'))
+            Text('查看').fontSize(14).fontColor($r('sys.color.font_secondary'))
             Text('《隐私政策》').fontSize(14).fontWeight(FontWeight.Medium).fontColor($r('app.color.accent_strong'))
               .onClick(this.onOpenPolicy)
               .accessibilityText('查看完整隐私政策')
@@ -235,12 +235,12 @@ export struct PairingOverlay {
   @Builder
   private PopupBody() {
     Column({ space: 14 }) {
-      Text(`输入 ${this.deviceName} 的配对码`).fontSize(17).fontWeight(FontWeight.Medium).textAlign(TextAlign.Center).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).fontColor($r('app.color.text_primary'))
+      Text(`输入 ${this.deviceName} 的配对码`).fontSize(17).fontWeight(FontWeight.Medium).textAlign(TextAlign.Center).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).fontColor($r('sys.color.font_primary'))
       Scroll() {
         Column({ space: 14 }) {
           Text(this.waiting ? '正在等待对方确认配对，请在对方设备点击允许。' :
             '请在对方设备上查看当前六位配对码，校验成功后双方才会保存信任关系。')
-            .fontSize(12).fontColor($r('app.color.text_secondary')).textAlign(TextAlign.Center)
+            .fontSize(12).fontColor($r('sys.color.font_secondary')).textAlign(TextAlign.Center)
           TextInput({ text: this.input, placeholder: '六位配对码' }).type(InputType.Number).maxLength(6).height(48)
             .fontSize(20).textAlign(TextAlign.Center).enabled(!this.waiting).onChange((value: string) => {
               this.onInputChanged(value.replace(/\D/g, ''))
@@ -287,16 +287,16 @@ export struct PairingConfirmationOverlay {
   @Builder
   private PopupBody() {
     Column({ space: 14 }) {
-      Text(`允许 ${this.deviceName} 配对？`).fontSize(17).fontWeight(FontWeight.Medium).textAlign(TextAlign.Center).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).fontColor($r('app.color.text_primary'))
+      Text(`允许 ${this.deviceName} 配对？`).fontSize(17).fontWeight(FontWeight.Medium).textAlign(TextAlign.Center).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).fontColor($r('sys.color.font_primary'))
       Scroll() {
         Column({ space: 10 }) {
           Text('对方请求与本机建立安全配对。只有你主动允许后，对方才会收到配对码并完成握手。')
-            .fontSize(12).fontColor($r('app.color.text_secondary')).textAlign(TextAlign.Center)
+            .fontSize(12).fontColor($r('sys.color.font_secondary')).textAlign(TextAlign.Center)
           this.DetailRow('设备', this.deviceName)
           this.DetailRow('平台', this.platform.length > 0 ? this.platform : '未知')
           this.DetailRow('指纹前缀', this.fingerprintPrefix)
           Text('请确认设备名与 Mac 上显示的一致。关闭、拒绝或超时都会拒绝本次配对。')
-            .fontSize(11).fontColor($r('app.color.text_secondary')).textAlign(TextAlign.Center)
+            .fontSize(11).fontColor($r('sys.color.font_secondary')).textAlign(TextAlign.Center)
         }.width('100%')
       }.width('100%').constraintSize({ maxHeight: popupBodyHeight(this.measuredHeight) })
         .scrollable(ScrollDirection.Vertical).scrollBar(BarState.Auto)
@@ -312,8 +312,8 @@ export struct PairingConfirmationOverlay {
   @Builder
   private DetailRow(label: string, value: string) {
     Row({ space: 10 }) {
-      Text(label).fontSize(12).fontColor($r('app.color.text_secondary')).width(64)
-      Text(value).fontSize(12).fontColor($r('app.color.text_primary')).layoutWeight(1)
+      Text(label).fontSize(12).fontColor($r('sys.color.font_secondary')).width(64)
+      Text(value).fontSize(12).fontColor($r('sys.color.font_primary')).layoutWeight(1)
         .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
     }.width('100%').alignItems(VerticalAlign.Top)
   }
@@ -344,14 +344,14 @@ export struct PortEditorOverlay {
   @Builder
   private PopupBody() {
     Column({ space: 16 }) {
-      Text('网络服务端口').fontSize(17).fontWeight(FontWeight.Medium).textAlign(TextAlign.Center).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).fontColor($r('app.color.text_primary'))
+      Text('网络服务端口').fontSize(17).fontWeight(FontWeight.Medium).textAlign(TextAlign.Center).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).fontColor($r('sys.color.font_primary'))
       Scroll() {
         Column({ space: 16 }) {
           this.PortInput('UDP 发现端口', this.udpPort, '51889', this.onUdpChanged)
           this.PortInput('TCP 传输端口', this.tcpPort, '51888', this.onTcpChanged)
           this.PortInput('TCP 投屏端口', this.castPort, '51890', this.onCastChanged)
           Text('三个端口不能重复。保存后会重新启动发现与接收服务；双端对应端口需要保持一致。')
-            .fontSize(11).fontColor($r('app.color.text_secondary')).width('100%')
+            .fontSize(11).fontColor($r('sys.color.font_secondary')).width('100%')
         }.width('100%')
       }.width('100%').constraintSize({ maxHeight: popupBodyHeight(this.measuredHeight) })
         .scrollable(ScrollDirection.Vertical).scrollBar(BarState.Auto)
@@ -399,7 +399,7 @@ export struct CastSettingsOverlay {
   @Builder
   private PopupBody() {
     Column({ space: 16 }) {
-      Text('投屏设置').fontSize(17).fontWeight(FontWeight.Medium).textAlign(TextAlign.Center).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).fontColor($r('app.color.text_primary'))
+      Text('投屏设置').fontSize(17).fontWeight(FontWeight.Medium).textAlign(TextAlign.Center).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).fontColor($r('sys.color.font_primary'))
       Scroll() {
         Column({ space: 16 }) {
           Column({ space: 8 }) {
@@ -418,7 +418,7 @@ export struct CastSettingsOverlay {
             }.width('100%')
           }.alignItems(HorizontalAlign.Start).width('100%')
           Text('可选组合来自当前真机 H.264 硬件编码能力。实际编码尺寸会保持当前设备屏幕比例，避免平板或阔折叠设备的画面被拉伸。当前稳定实现最高为 2K 级 / 60P，暂不开放 4K、90P、120P。')
-            .fontSize(11).lineHeight(17).fontColor($r('app.color.text_secondary')).width('100%')
+            .fontSize(11).lineHeight(17).fontColor($r('sys.color.font_secondary')).width('100%')
         }.width('100%')
       }.width('100%').constraintSize({ maxHeight: popupBodyHeight(this.measuredHeight) })
         .scrollable(ScrollDirection.Vertical).scrollBar(BarState.Auto)
@@ -435,7 +435,7 @@ export struct CastSettingsOverlay {
   @Builder
   private ResolutionButton(title: string, value: string) {
     Button(title).layoutWeight(1).height(38).fontSize(13)
-      .fontColor(this.resolution === value ? $r('app.color.popup_selected_text') : $r('app.color.text_primary'))
+      .fontColor(this.resolution === value ? $r('app.color.popup_selected_text') : $r('sys.color.font_primary'))
       .backgroundColor(this.resolution === value ? $r('app.color.accent') : $r('app.color.cast_modal_option_surface'))
       .borderRadius(10)
       .border({ width: 1, color: this.resolution === value ? Color.Transparent : $r('app.color.popup_content_border') })
@@ -448,7 +448,7 @@ export struct CastSettingsOverlay {
   @Builder
   private FrameRateButton(title: string, value: number) {
     Button(title).layoutWeight(1).height(38).fontSize(13)
-      .fontColor(this.frameRate === value ? $r('app.color.popup_selected_text') : $r('app.color.text_primary'))
+      .fontColor(this.frameRate === value ? $r('app.color.popup_selected_text') : $r('sys.color.font_primary'))
       .backgroundColor(this.frameRate === value ? $r('app.color.accent') : $r('app.color.cast_modal_option_surface'))
       .borderRadius(10)
       .border({ width: 1, color: this.frameRate === value ? Color.Transparent : $r('app.color.popup_content_border') })
@@ -496,18 +496,18 @@ export struct NetworkTestResultOverlay {
   private PopupBody() {
     Column({ space: 16 }) {
       Text('投屏网络测试').fontSize(17).fontWeight(FontWeight.Medium).textAlign(TextAlign.Center).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
-        .fontColor($r('app.color.text_primary'))
+        .fontColor($r('sys.color.font_primary'))
       Scroll() {
         Column({ space: 16 }) {
           Column({ space: 5 }) {
             Text(this.resultTitle()).fontSize(17).fontWeight(FontWeight.Bold)
               .fontColor(this.resultTitleColor())
             Text(this.resultSubtitle())
-              .fontSize(12).lineHeight(18).fontColor($r('app.color.text_secondary')).textAlign(TextAlign.Center)
+              .fontSize(12).lineHeight(18).fontColor($r('sys.color.font_secondary')).textAlign(TextAlign.Center)
           }.width('100%')
           if (this.state === 'idle') {
             Column({ space: 7 }) {
-              Text('测试内容').fontSize(12).fontWeight(FontWeight.Bold).fontColor($r('app.color.text_primary'))
+              Text('测试内容').fontSize(12).fontWeight(FontWeight.Bold).fontColor($r('sys.color.font_primary'))
               Text('• 平均延迟与网络抖动\n• 本机到 Mac 的实际上行吞吐\n• 可用性结论和推荐投屏参数')
                 .fontSize(12).lineHeight(19).fontColor($r('app.color.popup_content_secondary_text'))
               Text('测试只发送约 32 MB 内存数据，不访问公网，也不会保存文件。')
@@ -519,7 +519,7 @@ export struct NetworkTestResultOverlay {
             Column({ space: 10 }) {
               LoadingProgress().width(36).height(36).color($r('app.color.accent_strong'))
               Text('通常需要数秒，请保持双端应用运行且网络连接稳定。')
-                .fontSize(11).lineHeight(17).fontColor($r('app.color.text_secondary')).textAlign(TextAlign.Center)
+                .fontSize(11).lineHeight(17).fontColor($r('sys.color.font_secondary')).textAlign(TextAlign.Center)
             }.width('100%')
           } else if (this.state === 'completed') {
             Row({ space: 8 }) {
@@ -528,8 +528,8 @@ export struct NetworkTestResultOverlay {
               this.MetricCard('网络抖动', `${this.jitterMs.toFixed(1)} ms`)
             }.width('100%')
             Column({ space: 6 }) {
-              Text('建议投屏参数').fontSize(12).fontWeight(FontWeight.Bold).fontColor($r('app.color.text_primary'))
-              Text(this.recommendation).fontSize(13).lineHeight(19).fontColor($r('app.color.text_primary'))
+              Text('建议投屏参数').fontSize(12).fontWeight(FontWeight.Bold).fontColor($r('sys.color.font_primary'))
+              Text(this.recommendation).fontSize(13).lineHeight(19).fontColor($r('sys.color.font_primary'))
             }.alignItems(HorizontalAlign.Start).width('100%').padding(14)
               .backgroundColor($r('app.color.diagnostic_modal_accent_surface')).borderRadius(12)
               .border({ width: 1, color: $r('app.color.popup_accent_content_border') })
@@ -537,8 +537,8 @@ export struct NetworkTestResultOverlay {
           if (this.state === 'completed' || this.state === 'failed') {
             Column({ space: 6 }) {
               Text(this.state === 'completed' ? '使用建议' : '请按以下步骤检查')
-                .fontSize(12).fontWeight(FontWeight.Bold).fontColor($r('app.color.text_primary'))
-              Text(this.guidance).fontSize(12).lineHeight(19).fontColor($r('app.color.text_secondary'))
+                .fontSize(12).fontWeight(FontWeight.Bold).fontColor($r('sys.color.font_primary'))
+              Text(this.guidance).fontSize(12).lineHeight(19).fontColor($r('sys.color.font_secondary'))
             }.alignItems(HorizontalAlign.Start).width('100%')
           }
         }.width('100%')
@@ -558,7 +558,7 @@ export struct NetworkTestResultOverlay {
   @Builder
   private MetricCard(label: string, value: string) {
     Column({ space: 5 }) {
-      Text(value).fontSize(14).fontWeight(FontWeight.Bold).fontColor($r('app.color.text_primary'))
+      Text(value).fontSize(14).fontWeight(FontWeight.Bold).fontColor($r('sys.color.font_primary'))
       Text(label).fontSize(10).fontColor($r('app.color.popup_content_secondary_text'))
     }.layoutWeight(1).height(66).justifyContent(FlexAlign.Center)
       .backgroundColor($r('app.color.diagnostic_modal_card_surface')).borderRadius(11)
@@ -618,33 +618,33 @@ export struct NetworkDiagnosisOverlay {
   private PopupBody() {
     Column({ space: 16 }) {
       Text('局域网体检').fontSize(17).fontWeight(FontWeight.Medium).textAlign(TextAlign.Center).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
-        .fontColor($r('app.color.text_primary'))
+        .fontColor($r('sys.color.font_primary'))
       Scroll() {
         Column({ space: 16 }) {
           Column({ space: 5 }) {
             Text(this.title).fontSize(16).fontWeight(FontWeight.Bold)
               .fontColor(this.titleColor()).textAlign(TextAlign.Center)
             Text('检查本机 Wi-Fi 频段、发现报文收发和到对端的握手耗时')
-              .fontSize(11).lineHeight(17).fontColor($r('app.color.text_secondary')).textAlign(TextAlign.Center)
+              .fontSize(11).lineHeight(17).fontColor($r('sys.color.font_secondary')).textAlign(TextAlign.Center)
           }.width('100%')
           if (this.running) {
             Column({ space: 10 }) {
               LoadingProgress().width(36).height(36).color($r('app.color.accent_strong'))
               Text('正在读取 Wi-Fi 状态并测试对端连通性…')
-                .fontSize(11).lineHeight(17).fontColor($r('app.color.text_secondary')).textAlign(TextAlign.Center)
+                .fontSize(11).lineHeight(17).fontColor($r('sys.color.font_secondary')).textAlign(TextAlign.Center)
             }.width('100%').padding({ top: 6, bottom: 6 })
           } else {
             Column({ space: 7 }) {
               ForEach(this.lines, (line: string) => {
                 Text(line).fontSize(12).lineHeight(19).width('100%')
-                  .fontColor($r('app.color.text_primary')).textAlign(TextAlign.Start)
+                  .fontColor($r('sys.color.font_primary')).textAlign(TextAlign.Start)
               }, (line: string) => line)
             }.alignItems(HorizontalAlign.Start).width('100%').padding(14)
               .backgroundColor($r('app.color.diagnostic_modal_card_surface')).borderRadius(12)
               .border({ width: 1, color: $r('app.color.popup_content_border') })
             Column({ space: 6 }) {
               Text('结论与处理建议').fontSize(12).fontWeight(FontWeight.Bold)
-                .fontColor($r('app.color.text_primary'))
+                .fontColor($r('sys.color.font_primary'))
               Text(this.advice).fontSize(12).lineHeight(19).fontColor($r('app.color.popup_content_secondary_text'))
             }.alignItems(HorizontalAlign.Start).width('100%').padding(14)
               .backgroundColor($r('app.color.diagnostic_modal_accent_surface')).borderRadius(12)
@@ -667,6 +667,6 @@ export struct NetworkDiagnosisOverlay {
     if (this.level === 'good') return $r('app.color.success')
     if (this.level === 'bad') return $r('app.color.danger')
     if (this.level === 'warn') return $r('app.color.accent_strong')
-    return $r('app.color.text_primary')
+    return $r('sys.color.font_primary')
   }
 }

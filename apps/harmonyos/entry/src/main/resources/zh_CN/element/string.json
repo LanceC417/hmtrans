@@ -1,0 +1,208 @@
+{
+  "string": [
+    {
+      "name": "appearance_section",
+      "value": "外观"
+    },
+    {
+      "name": "appearance_theme",
+      "value": "主题"
+    },
+    {
+      "name": "appearance_language",
+      "value": "语言"
+    },
+    {
+      "name": "appearance_system",
+      "value": "跟随系统"
+    },
+    {
+      "name": "appearance_light",
+      "value": "浅色"
+    },
+    {
+      "name": "appearance_dark",
+      "value": "深色"
+    },
+    {
+      "name": "ui_settings_4",
+      "value": "设置"
+    },
+    {
+      "name": "ui_connect",
+      "value": "连接"
+    },
+    {
+      "name": "ui_history",
+      "value": "历史"
+    },
+    {
+      "name": "ui_privacy_local_data",
+      "value": "隐私与本地数据"
+    },
+    {
+      "name": "ui_receive_service",
+      "value": "接收服务"
+    },
+    {
+      "name": "ui_allow_paired_devices_to_send_files_to_this_device",
+      "value": "允许已配对设备向本机发送文件"
+    },
+    {
+      "name": "ui_device_discovery",
+      "value": "自动发现"
+    },
+    {
+      "name": "ui_fast_discovery_in_foreground_reduced_scanning_while_idle",
+      "value": "前台快速扫描，后台空闲时自动降频"
+    },
+    {
+      "name": "ui_auto_accept_from_paired_devices",
+      "value": "已配对设备自动接收"
+    },
+    {
+      "name": "ui_unknown_devices_still_require_a_six_digit_pairing_code",
+      "value": "陌生设备仍需要六位码确认"
+    },
+    {
+      "name": "ui_background_transfer_protection",
+      "value": "后台传输保护"
+    },
+    {
+      "name": "ui_run_background_tasks_only_during_active_transfers",
+      "value": "仅在活动传输期间启用长时任务"
+    },
+    {
+      "name": "ui_diagnostics",
+      "value": "诊断信息"
+    },
+    {
+      "name": "ui_excludes_file_contents_full_paths_and_lan_addresses",
+      "value": "不包含文件内容、完整路径或局域网地址"
+    },
+    {
+      "name": "ui_copy",
+      "value": "复制"
+    },
+    {
+      "name": "ui_receive_folder",
+      "value": "接收目录"
+    },
+    {
+      "name": "ui_check",
+      "value": "检查"
+    },
+    {
+      "name": "ui_transfer_staging",
+      "value": "临时传输空间"
+    },
+    {
+      "name": "ui_app_private_unfinished_tasks_can_be_resumed",
+      "value": "应用私有 · 未完成任务可恢复"
+    },
+    {
+      "name": "ui_clear",
+      "value": "清除"
+    },
+    {
+      "name": "ui_lan_diagnostics",
+      "value": "局域网体检"
+    },
+    {
+      "name": "ui_check_wi_fi_band_signal_and_discovery_messages",
+      "value": "检查 Wi-Fi 频段、信号与发现报文收发"
+    },
+    {
+      "name": "ui_network_services",
+      "value": "网络服务"
+    },
+    {
+      "name": "ui_screen_casting",
+      "value": "投屏设置"
+    },
+    {
+      "name": "ui_casting_network_test",
+      "value": "投屏网络测试"
+    },
+    {
+      "name": "ui_test_latency_jitter_and_upload_throughput_to_your_mac",
+      "value": "测试本机到 Mac 的延迟、抖动和上行吞吐"
+    },
+    {
+      "name": "ui_no_account_no_cloud_pairings_stay_on_this_device",
+      "value": "无账号 · 无云端 · 配对关系仅保存在本机"
+    },
+    {
+      "name": "ui_privacy_policy",
+      "value": "查看隐私政策"
+    },
+    {
+      "name": "ui_all",
+      "value": "全部"
+    },
+    {
+      "name": "ui_transferring",
+      "value": "传输中"
+    },
+    {
+      "name": "ui_completed",
+      "value": "已完成"
+    },
+    {
+      "name": "ui_failed",
+      "value": "失败"
+    },
+    {
+      "name": "ui_canceled",
+      "value": "已取消"
+    },
+    {
+      "name": "ui_clear_history",
+      "value": "清空记录"
+    },
+    {
+      "name": "app_name",
+      "value": "HM互传"
+    },
+    {
+      "name": "ui_receive_not_ready",
+      "value": "尚未就绪 · 点击检查"
+    },
+    {
+      "name": "ui_receive_public",
+      "value": "Download/HM互传 · 文件管理器中可见"
+    },
+    {
+      "name": "ui_receive_private",
+      "value": "应用内接收目录 · 本机不支持写入公共下载目录"
+    },
+    {
+      "name": "ui_network_summary",
+      "value": "UDP %d · 传输 TCP %d · 投屏 TCP %d · %s"
+    },
+    {
+      "name": "ui_service_running",
+      "value": "运行正常"
+    },
+    {
+      "name": "ui_service_stopped",
+      "value": "已关闭"
+    },
+    {
+      "name": "ui_cast_summary",
+      "value": "%s · %dP · HarmonyOS 设备投屏到 Mac"
+    },
+    {
+      "name": "ui_settings_transfers",
+      "value": "文件传输"
+    },
+    {
+      "name": "ui_settings_network_cast",
+      "value": "连接与投屏"
+    },
+    {
+      "name": "ui_settings_open",
+      "value": "查看"
+    }
+  ]
+}

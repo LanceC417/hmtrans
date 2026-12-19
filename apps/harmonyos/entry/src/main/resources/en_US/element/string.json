@@ -1,0 +1,208 @@
+{
+  "string": [
+    {
+      "name": "appearance_section",
+      "value": "Appearance"
+    },
+    {
+      "name": "appearance_theme",
+      "value": "Theme"
+    },
+    {
+      "name": "appearance_language",
+      "value": "Language"
+    },
+    {
+      "name": "appearance_system",
+      "value": "Follow system"
+    },
+    {
+      "name": "appearance_light",
+      "value": "Light"
+    },
+    {
+      "name": "appearance_dark",
+      "value": "Dark"
+    },
+    {
+      "name": "ui_settings_4",
+      "value": "Settings"
+    },
+    {
+      "name": "ui_connect",
+      "value": "Connect"
+    },
+    {
+      "name": "ui_history",
+      "value": "History"
+    },
+    {
+      "name": "ui_privacy_local_data",
+      "value": "Privacy & local data"
+    },
+    {
+      "name": "ui_receive_service",
+      "value": "Receive service"
+    },
+    {
+      "name": "ui_allow_paired_devices_to_send_files_to_this_device",
+      "value": "Allow paired devices to send files to this device"
+    },
+    {
+      "name": "ui_device_discovery",
+      "value": "Device discovery"
+    },
+    {
+      "name": "ui_fast_discovery_in_foreground_reduced_scanning_while_idle",
+      "value": "Fast discovery in foreground; reduced scanning while idle"
+    },
+    {
+      "name": "ui_auto_accept_from_paired_devices",
+      "value": "Auto-accept from paired devices"
+    },
+    {
+      "name": "ui_unknown_devices_still_require_a_six_digit_pairing_code",
+      "value": "Unknown devices still require a six-digit pairing code"
+    },
+    {
+      "name": "ui_background_transfer_protection",
+      "value": "Background transfer protection"
+    },
+    {
+      "name": "ui_run_background_tasks_only_during_active_transfers",
+      "value": "Run background tasks only during active transfers"
+    },
+    {
+      "name": "ui_diagnostics",
+      "value": "Diagnostics"
+    },
+    {
+      "name": "ui_excludes_file_contents_full_paths_and_lan_addresses",
+      "value": "Excludes file contents, full paths, and LAN addresses"
+    },
+    {
+      "name": "ui_copy",
+      "value": "Copy"
+    },
+    {
+      "name": "ui_receive_folder",
+      "value": "Receive folder"
+    },
+    {
+      "name": "ui_check",
+      "value": "Check"
+    },
+    {
+      "name": "ui_transfer_staging",
+      "value": "Transfer staging"
+    },
+    {
+      "name": "ui_app_private_unfinished_tasks_can_be_resumed",
+      "value": "App-private · Unfinished tasks can be resumed"
+    },
+    {
+      "name": "ui_clear",
+      "value": "Clear"
+    },
+    {
+      "name": "ui_lan_diagnostics",
+      "value": "LAN diagnostics"
+    },
+    {
+      "name": "ui_check_wi_fi_band_signal_and_discovery_messages",
+      "value": "Check Wi-Fi band, signal, and discovery messages"
+    },
+    {
+      "name": "ui_network_services",
+      "value": "Network services"
+    },
+    {
+      "name": "ui_screen_casting",
+      "value": "Screen casting"
+    },
+    {
+      "name": "ui_casting_network_test",
+      "value": "Casting network test"
+    },
+    {
+      "name": "ui_test_latency_jitter_and_upload_throughput_to_your_mac",
+      "value": "Test latency, jitter, and upload throughput to your Mac"
+    },
+    {
+      "name": "ui_no_account_no_cloud_pairings_stay_on_this_device",
+      "value": "No account · No cloud · Pairings stay on this device"
+    },
+    {
+      "name": "ui_privacy_policy",
+      "value": "Privacy policy"
+    },
+    {
+      "name": "ui_all",
+      "value": "All"
+    },
+    {
+      "name": "ui_transferring",
+      "value": "Transferring"
+    },
+    {
+      "name": "ui_completed",
+      "value": "Completed"
+    },
+    {
+      "name": "ui_failed",
+      "value": "Failed"
+    },
+    {
+      "name": "ui_canceled",
+      "value": "Canceled"
+    },
+    {
+      "name": "ui_clear_history",
+      "value": "Clear history"
+    },
+    {
+      "name": "app_name",
+      "value": "HMTrans"
+    },
+    {
+      "name": "ui_receive_not_ready",
+      "value": "Not ready · Tap Check"
+    },
+    {
+      "name": "ui_receive_public",
+      "value": "Download/HM互传 · Visible in Files"
+    },
+    {
+      "name": "ui_receive_private",
+      "value": "App receive folder · Public Downloads is not supported on this device"
+    },
+    {
+      "name": "ui_network_summary",
+      "value": "UDP %d · Transfer TCP %d · Casting TCP %d · %s"
+    },
+    {
+      "name": "ui_service_running",
+      "value": "Running"
+    },
+    {
+      "name": "ui_service_stopped",
+      "value": "Stopped"
+    },
+    {
+      "name": "ui_cast_summary",
+      "value": "%s · %dP · Cast HarmonyOS devices to Mac"
+    },
+    {
+      "name": "ui_settings_transfers",
+      "value": "File transfer"
+    },
+    {
+      "name": "ui_settings_network_cast",
+      "value": "Connection & casting"
+    },
+    {
+      "name": "ui_settings_open",
+      "value": "View"
+    }
+  ]
+}

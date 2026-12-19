@@ -48,12 +48,12 @@ export struct TransferHistoryPage {
     if (this.filteredGroupKeys().length === 0) {
       Column({ space: 10 }) {
         Image($r('app.media.icon_transfer_empty')).width(48).height(48)
-        Text('暂无匹配的传输记录').fontSize(16).fontWeight(FontWeight.Bold).fontColor($r('app.color.text_primary'))
+        Text('暂无匹配的传输记录').fontSize(16).fontWeight(FontWeight.Bold).fontColor($r('sys.color.font_primary'))
         Text('正在传输和已结束的任务都会按设备保存在本机')
-          .fontSize(this.compactLayout ? 13 : 12).fontColor($r('app.color.text_secondary'))
+          .fontSize(this.compactLayout ? 13 : 12).fontColor($r('sys.color.font_secondary'))
       }.width('100%').height(360).justifyContent(FlexAlign.Center)
-        .backgroundColor($r('app.color.surface_primary')).borderRadius(22)
-        .border({ width: 1, color: $r('app.color.border_subtle') })
+        .backgroundColor($r('sys.color.comp_background_primary')).borderRadius(22)
+        .border({ width: 1, color: $r('sys.color.comp_divider') })
     } else {
       Repeat<string>(this.filteredGroupKeys())
         .each((item) => { this.DeviceGroup(item.item) })
@@ -66,16 +66,16 @@ export struct TransferHistoryPage {
   private Toolbar() {
     Row() {
       Row({ space: 0 }) {
-        this.FilterButton('全部', 'all')
-        this.FilterButton('传输中', 'current')
-        this.FilterButton('已完成', 'done')
-        this.FilterButton('失败', 'failed')
-        this.FilterButton('已取消', 'cancelled')
+        this.FilterButton($r('app.string.ui_all'), 'all')
+        this.FilterButton($r('app.string.ui_transferring'), 'current')
+        this.FilterButton($r('app.string.ui_completed'), 'done')
+        this.FilterButton($r('app.string.ui_failed'), 'failed')
+        this.FilterButton($r('app.string.ui_canceled'), 'cancelled')
       }
       .width(496).height(42).padding(3)
-      .backgroundColor($r('app.color.control_track')).borderRadius(12)
+      .backgroundColor($r('sys.color.comp_background_secondary')).borderRadius(12)
       Blank()
-      Text('清空记录').fontSize(11).fontWeight(FontWeight.Medium).fontColor($r('app.color.danger'))
+      Text($r('app.string.ui_clear_history')).fontSize(11).fontWeight(FontWeight.Medium).fontColor($r('app.color.danger'))
         .height(36).padding({ left: 10, right: 4 }).textAlign(TextAlign.Center)
         .opacity(this.historyTransfers.length > 0 ? 1 : 0.4)
         .onClick(() => { if (this.historyTransfers.length > 0) this.onClearAll() })
@@ -92,14 +92,14 @@ export struct TransferHistoryPage {
   private CompactToolbar() {
     Row({ space: 8 }) {
       Row({ space: 0 }) {
-        this.FilterButton('全部', 'all')
-        this.FilterButton('传输中', 'current')
-        this.FilterButton('已完成', 'done')
-        this.FilterButton('失败', 'failed')
-        this.FilterButton('已取消', 'cancelled')
+        this.FilterButton($r('app.string.ui_all'), 'all')
+        this.FilterButton($r('app.string.ui_transferring'), 'current')
+        this.FilterButton($r('app.string.ui_completed'), 'done')
+        this.FilterButton($r('app.string.ui_failed'), 'failed')
+        this.FilterButton($r('app.string.ui_canceled'), 'cancelled')
       }
       .layoutWeight(1).height(42).padding(3)
-      .backgroundColor($r('app.color.control_track')).borderRadius(12)
+      .backgroundColor($r('sys.color.comp_background_secondary')).borderRadius(12)
     }.width('100%')
   }
 
@@ -136,12 +136,12 @@ export struct TransferHistoryPage {
           scrollBackward: NestedScrollMode.PARENT_FIRST,
         })
         .edgeEffect(EdgeEffect.None, { alwaysEnabled: false })
-        .scrollBar(BarState.Off).backgroundColor($r('app.color.surface_primary'))
-        .borderRadius(14).border({ width: 1, color: $r('app.color.border_subtle') }).clip(true)
+        .scrollBar(BarState.Off).backgroundColor($r('sys.color.comp_background_primary'))
+        .borderRadius(14).border({ width: 1, color: $r('sys.color.comp_divider') }).clip(true)
       }
     }
-    .width('100%').padding(14).backgroundColor($r('app.color.surface_primary'))
-    .borderRadius(18).border({ width: 1, color: $r('app.color.border_subtle') })
+    .width('100%').padding(14).backgroundColor($r('sys.color.comp_background_primary'))
+    .borderRadius(18).border({ width: 1, color: $r('sys.color.comp_divider') })
   }
 
   @Builder
@@ -149,9 +149,9 @@ export struct TransferHistoryPage {
     Row() {
       Image($r('app.media.device_macbook')).width(34).height(30).borderRadius(9)
       Text(this.groupName(deviceKey)).fontSize(13).fontWeight(FontWeight.Bold)
-        .fontColor($r('app.color.text_primary')).margin({ left: 9 })
+        .fontColor($r('sys.color.font_primary')).margin({ left: 9 })
       Blank()
-      Text(`${this.itemsForGroup(deviceKey).length} 条记录`).fontSize(10).fontColor($r('app.color.text_secondary'))
+      Text(`${this.itemsForGroup(deviceKey).length} 条记录`).fontSize(10).fontColor($r('sys.color.font_secondary'))
       Text('清空本设备记录').fontSize(10).fontWeight(FontWeight.Medium).fontColor($r('app.color.danger'))
         .height(34).padding({ left: 12, right: 2 }).textAlign(TextAlign.Center)
         .opacity(this.historyItemsForGroup(deviceKey).length > 0 ? 1 : 0.45)
@@ -173,9 +173,9 @@ export struct TransferHistoryPage {
     Row({ space: 8 }) {
       Image($r('app.media.device_macbook')).width(32).height(28).borderRadius(8)
       Text(this.groupName(deviceKey)).fontSize(15).fontWeight(FontWeight.Bold)
-        .fontColor($r('app.color.text_primary')).layoutWeight(1).maxLines(1)
+        .fontColor($r('sys.color.font_primary')).layoutWeight(1).maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
-      Text(`${this.itemsForGroup(deviceKey).length} 条`).fontSize(11).fontColor($r('app.color.text_secondary'))
+      Text(`${this.itemsForGroup(deviceKey).length} 条`).fontSize(11).fontColor($r('sys.color.font_secondary'))
       if (this.selectionMode && this.selectableIdsForGroup(deviceKey).length > 0) {
         Row() {
           Text(this.isGroupFullySelected(deviceKey) ? '取消全选' : '全选')
@@ -257,9 +257,9 @@ export struct TransferHistoryPage {
     Row({ space: 4 }) {
       Text(transferDirectionArrow(item.direction))
         .fontSize(this.compactLayout ? 13 : 11).fontWeight(FontWeight.Bold)
-        .fontColor($r('app.color.text_secondary'))
+        .fontColor($r('sys.color.font_secondary'))
       Text(item.direction).fontSize(this.compactLayout ? 12 : 10).fontWeight(FontWeight.Medium)
-        .fontColor($r('app.color.text_secondary'))
+        .fontColor($r('sys.color.font_secondary'))
     }
   }
 
@@ -272,7 +272,7 @@ export struct TransferHistoryPage {
     Progress({ value: progressPercent(item.progress), total: 100, type: ProgressType.Linear })
       .width('100%').height(4)
       .color($r('app.color.accent'))
-      .backgroundColor($r('app.color.control_track'))
+      .backgroundColor($r('sys.color.comp_background_secondary'))
       .accessibilityText(`传输进度 ${Math.round(progressPercent(item.progress))}%`)
   }
 
@@ -323,7 +323,7 @@ export struct TransferHistoryPage {
         Column({ space: 4 }) {
           Row({ space: 8 }) {
             Text(item.fileName).fontSize(this.compactLayout ? 14 : 13).fontWeight(FontWeight.Bold)
-              .fontColor($r('app.color.text_primary')).maxLines(1)
+              .fontColor($r('sys.color.font_primary')).maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
             Text(this.stateLabel(item)).fontSize(this.compactLayout ? 11 : 10).fontWeight(FontWeight.Bold)
               .fontColor($r('app.color.accent'))
@@ -331,10 +331,10 @@ export struct TransferHistoryPage {
           Row({ space: 6 }) {
             this.DirectionLabel(item)
             Text(item.detail).fontSize(this.compactLayout ? 11 : 10)
-              .fontColor($r('app.color.text_secondary')).maxLines(1)
+              .fontColor($r('sys.color.font_secondary')).maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
             Text(item.timeText).fontSize(this.compactLayout ? 11 : 10)
-              .fontColor($r('app.color.text_secondary'))
+              .fontColor($r('sys.color.font_secondary'))
           }.width('100%')
         }.alignItems(HorizontalAlign.Start).layoutWeight(1)
         this.PauseButton(item)
@@ -364,7 +364,7 @@ export struct TransferHistoryPage {
           Column({ space: 4 }) {
             Row({ space: 8 }) {
               Text(item.fileName).fontSize(this.compactLayout ? 15 : 13).fontWeight(FontWeight.Bold)
-                .fontColor($r('app.color.text_primary')).maxLines(1)
+                .fontColor($r('sys.color.font_primary')).maxLines(1)
                 .textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
               Text(this.stateLabel(item)).fontSize(this.compactLayout ? 11 : 10).fontWeight(FontWeight.Bold)
                 .fontColor(item.state === TransferState.Done ? $r('app.color.success') : $r('app.color.accent'))
@@ -372,13 +372,13 @@ export struct TransferHistoryPage {
             Row({ space: 6 }) {
               this.DirectionLabel(item)
               Text(item.timeText)
-                .fontSize(this.compactLayout ? 12 : 10).fontColor($r('app.color.text_secondary'))
+                .fontSize(this.compactLayout ? 12 : 10).fontColor($r('sys.color.font_secondary'))
             }.width('100%')
           }.alignItems(HorizontalAlign.Start).layoutWeight(1)
         }.width('100%')
         // 完成明细独占一行并与文字列对齐：大小、类型、平均速度、耗时在窄屏上也能看全。
         Text(this.displayDetail(item))
-          .fontSize(this.compactLayout ? 12 : 10).fontColor($r('app.color.text_secondary'))
+          .fontSize(this.compactLayout ? 12 : 10).fontColor($r('sys.color.font_secondary'))
           .width('100%').padding({ left: this.selectionMode ? 88 : 54 })
           .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
       }
@@ -398,7 +398,7 @@ export struct TransferHistoryPage {
         }
         this.KindBadge(item)
         Text(item.fileName).fontSize(this.compactLayout ? 15 : 13).fontWeight(FontWeight.Bold)
-          .fontColor($r('app.color.text_primary')).layoutWeight(1).maxLines(1)
+          .fontColor($r('sys.color.font_primary')).layoutWeight(1).maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
         Text(this.stateLabel(item)).fontSize(this.compactLayout ? 11 : 10).fontWeight(FontWeight.Bold)
           .fontColor($r('app.color.danger'))
@@ -406,7 +406,7 @@ export struct TransferHistoryPage {
       Row({ space: 6 }) {
         this.DirectionLabel(item)
         Text(item.timeText)
-          .fontSize(this.compactLayout ? 11 : 10).fontColor($r('app.color.text_secondary'))
+          .fontSize(this.compactLayout ? 11 : 10).fontColor($r('sys.color.font_secondary'))
       }
       .width('100%')
       .justifyContent(FlexAlign.Start)
@@ -432,7 +432,7 @@ export struct TransferHistoryPage {
     }
     .width(22).height(22).borderRadius(11)
     .backgroundColor(this.isSelected(item.id) ? $r('app.color.accent_strong') : Color.Transparent)
-    .border({ width: this.isSelected(item.id) ? 0 : 1.5, color: $r('app.color.divider') })
+    .border({ width: this.isSelected(item.id) ? 0 : 1.5, color: $r('sys.color.comp_divider') })
   }
 
   private isSelected(id: string): boolean {
@@ -450,12 +450,12 @@ export struct TransferHistoryPage {
   }
 
   @Builder
-  private FilterButton(label: string, value: string) {
+  private FilterButton(label: ResourceStr, value: string) {
     Button(label).height(36).padding(0).width(98)
       .layoutWeight(this.compactLayout ? 1 : 0)
       .fontSize(this.compactLayout ? 13 : 12)
       .fontWeight(this.historyFilter === value ? FontWeight.Bold : FontWeight.Medium)
-      .fontColor(this.historyFilter === value ? '#FFFFFF' : $r('app.color.text_secondary'))
+      .fontColor(this.historyFilter === value ? '#FFFFFF' : $r('sys.color.font_secondary'))
       .backgroundColor(this.historyFilter === value ? $r('app.color.accent') : Color.Transparent).borderRadius(9)
       .enabled(!this.selectionMode)
       .onClick(() => { if (!this.selectionMode) this.onFilterChanged(value) })
@@ -583,7 +583,7 @@ class SelectionChipSurface implements AttributeModifier<RowAttribute> {
         }
       } catch (_) {}
     }
-    instance.backgroundColor($r('app.color.control_track'))
+    instance.backgroundColor($r('sys.color.comp_background_secondary'))
   }
 }
 
@@ -599,14 +599,14 @@ export struct HistorySelectionBar {
 
   build() {
     Row({ space: 8 }) {
-      this.IconChip($r('sys.symbol.xmark'), '退出多选', $r('app.color.text_primary'), true, this.onExit)
+      this.IconChip($r('sys.symbol.xmark'), '退出多选', $r('sys.color.font_primary'), true, this.onExit)
       Text('已选 ' + this.selectedCount + ' 项')
-        .fontSize(14).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
+        .fontSize(14).fontWeight(FontWeight.Medium).fontColor($r('sys.color.font_primary'))
         .layoutWeight(1).textAlign(TextAlign.Center)
         .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
       Row() {
         Text(this.allSelected ? '取消全选' : '全选')
-          .fontSize(14).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
+          .fontSize(14).fontWeight(FontWeight.Medium).fontColor($r('sys.color.font_primary'))
           .maxLines(1).hitTestBehavior(HitTestMode.None).accessibilityLevel('no')
       }
       .height(44).constraintSize({ minWidth: 54 }).padding({ left: 14, right: 14 })
@@ -616,7 +616,7 @@ export struct HistorySelectionBar {
       .accessibilityRole(AccessibilityRoleType.BUTTON)
       .accessibilityText(this.allSelected ? '取消全选' : '全选')
       this.IconChip($r('sys.symbol.trash'), '删除选中的 ' + this.selectedCount + ' 条记录',
-        this.selectedCount > 0 ? $r('app.color.danger') : $r('app.color.text_secondary'),
+        this.selectedCount > 0 ? $r('app.color.danger') : $r('sys.color.font_secondary'),
         this.selectedCount > 0, this.onDelete)
     }
     .width('100%').height(52).alignItems(VerticalAlign.Center)

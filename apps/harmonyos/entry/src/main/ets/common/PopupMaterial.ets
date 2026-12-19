@@ -133,12 +133,12 @@ function popupConfirmationPanel(options: promptAction.ShowDialogOptions, bodyMax
   Column({ space: 14 }) {
     if (options.title !== undefined) {
       Text(options.title).width('100%').textAlign(TextAlign.Center).fontSize(17)
-        .fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
+        .fontWeight(FontWeight.Medium).fontColor($r('sys.color.font_primary'))
     }
     if (options.message !== undefined && options.message !== '') {
       Scroll() {
         Text(options.message).width('100%').textAlign(TextAlign.Center).fontSize(13)
-          .fontColor($r('app.color.text_secondary'))
+          .fontColor($r('sys.color.font_secondary'))
       }
       .width('100%').constraintSize({ maxHeight: bodyMaxHeight }).scrollBar(BarState.Auto)
     }
@@ -153,7 +153,7 @@ function popupConfirmationPanel(options: promptAction.ShowDialogOptions, bodyMax
         ForEach(options.buttons ?? [], (button: promptAction.Button, index: number) => {
           if (index > 0) {
             Divider().vertical(true).height(20).strokeWidth(0.5)
-              .color($r('app.color.text_secondary')).opacity(0.35).hitTestBehavior(HitTestMode.None)
+              .color($r('sys.color.font_secondary')).opacity(0.35).hitTestBehavior(HitTestMode.None)
           }
           Row() { popupConfirmButton(button, index, choose) }.layoutWeight(1)
         }, (_button: promptAction.Button, index: number) => String(index))

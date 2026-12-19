@@ -1,6 +1,8 @@
 import { common } from '@kit.AbilityKit'
 import { preferences } from '@kit.ArkData'
-import { promptAction } from '@kit.ArkUI'
+import { promptAction, uiMaterial, LengthMetrics } from '@kit.ArkUI'
+import { deviceInfo } from '@kit.BasicServicesKit'
+import { EdgeToEdgeScroll, ScrollInsets, dockTailInset } from '../common/EdgeToEdgeScroll'
 import { DEFAULT_CAST_PORT, DEFAULT_PORT, DEVICE_TTL_MS, DISCOVERY_PORT, DeviceInfo, FileMeta } from '../common/Protocol'
 import { HMTRANS_SECURITY_VERSION } from '../common/PairingSecurity'
 import { nowText } from '../common/Formatters'
@@ -330,43 +332,98 @@ struct Index {
     .height('100%')
   }
 
+  /** 与 ClashH 同款：状态栏安全区由 Navigation 处理；只有滚动视口与 Dock 延伸。 */
+  @Local mainScrollInsets: ScrollInsets = { top: 0, bottom: 0 }
+  @Local dockBottomExtension: number = 0
+  private readonly mainScrollViewport = new EdgeToEdgeScroll((insets: ScrollInsets): void => {
+    this.mainScrollInsets = insets
+  })
+  private readonly dockViewport = new EdgeToEdgeScroll((insets: ScrollInsets): void => {
+    this.dockBottomExtension = insets.bottom
+  })
+  private readonly mainTitleHeight: number = 56
+  private readonly mainTitle: NavigationTitleOptions = this.createMainTitleOptions()
+
+  private createMainTitleOptions(): NavigationTitleOptions {
+    const options: NavigationTitleOptions = { barStyle: BarStyle.STACK, paddingStart: LengthMetrics.vp(12) }
+    if (deviceInfo.sdkApiVersion >= 26 && deviceInfo.apiAvailable('26.0.0')) {
+      // 不给标题栏加实色或空材质：前者盖住渐进模糊，后者会关闭原生材质。
+      options.scrollEffectOptions = { scrollEffectType: ScrollEffectType.GRADUAL_BLUR }
+      try {
+        if (uiMaterial.isImmersiveMaterialSupported()) {
+          options.systemMaterial = new uiMaterial.ImmersiveMaterial({
+            style: uiMaterial.ImmersiveStyle.ULTRA_THIN, interactive: true, lightEffect: {}
+          })
+        }
+      } catch (_) { /* 无沉浸光感能力，交回系统原生渲染。 */ }
+    }
+    return options
+  }
+
+  private measureMainSafe(area: Area): void {
+    this.mainScrollViewport.measureSafe(area)
+    this.dockViewport.measureSafe(area)
+    const width = Number.parseFloat('' + area.width)
+    this.compactLayout = Number.isFinite(width) && width < 760
+  }
+
+  @Builder
+  private MainHeader() {
+    Row({ space: 10 }) {
+      if (this.historySelectionMode && this.activePage === 'history') {
+        HistorySelectionBar({
+          selectedCount: this.historySelectedIds.length,
+          allSelected: this.isAllHistorySelected(),
+          canSelect: this.selectableHistoryIds().length > 0,
+          onExit: () => this.exitHistorySelection(),
+          onToggleSelectAll: () => this.toggleSelectAllHistory(),
+          onDelete: () => this.confirmDeleteSelectedHistory(),
+        })
+      } else {
+        if (this.activePage === 'connection') {
+          Image($r('app.media.app_icon')).width(28).height(28).objectFit(ImageFit.Contain)
+            .borderRadius(7).clip(true)
+        }
+        Text(this.activePage === 'connection' ? $r('app.string.app_name') :
+          this.activePage === 'history' ? $r('app.string.ui_history') : $r('app.string.ui_settings_4'))
+          .fontSize(this.activePage === 'connection' ? 22 : 20)
+          .fontWeight(FontWeight.Bold).fontColor($r('sys.color.font_primary')).layoutWeight(1)
+          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+      }
+    }.width('100%').height(this.mainTitleHeight)
+      .padding({ left: this.compactLayout ? 16 : 30, right: this.compactLayout ? 16 : 30 })
+      .alignItems(VerticalAlign.Center)
+  }
+
   @Builder
   private MainLayout() {
     Stack({ alignContent: Alignment.Bottom }) {
-      Column() {
-        // Keep the selection actions reachable even for a long-pressed row deep in the list.
-        if (this.historySelectionMode && this.activePage === 'history') {
-          Column() {
-            HistorySelectionBar({
-              selectedCount: this.historySelectedIds.length,
-              allSelected: this.isAllHistorySelected(),
-              canSelect: this.selectableHistoryIds().length > 0,
-              onExit: () => this.exitHistorySelection(),
-              onToggleSelectAll: () => this.toggleSelectAllHistory(),
-              onDelete: () => this.confirmDeleteSelectedHistory(),
-            })
-          }
-          .width('100%')
-          .padding({ left: this.compactLayout ? 18 : 30, right: this.compactLayout ? 18 : 30, top: 52, bottom: 4 })
-          .backgroundColor($r('app.color.app_background'))
-        }
-        Scroll() {
-          this.PageContent()
-        }
-        .width('100%').layoutWeight(1)
-        .scrollable(ScrollDirection.Vertical)
-        .scrollBar(BarState.Off)
-        .backgroundColor($r('app.color.app_background'))
-        .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+      Navigation() {
+        Stack({ alignContent: Alignment.Top }) {
+          Scroll() { this.PageContent() }
+            .width(LayoutPolicy.matchParent).height(LayoutPolicy.matchParent)
+            .ignoreLayoutSafeArea([LayoutSafeAreaType.SYSTEM], [LayoutSafeAreaEdge.TOP, LayoutSafeAreaEdge.BOTTOM])
+            .scrollable(ScrollDirection.Vertical).scrollBar(BarState.Off)
+            .align(Alignment.Top).clipContent(ContentClipMode.BOUNDARY)
+            .backgroundColor($r('sys.color.background_secondary'))
+            .onAreaChange((_: Area, area: Area) => { this.mainScrollViewport.measureScroll(area) })
+        }.width('100%').height('100%')
+          .backgroundColor($r('sys.color.background_secondary'))
+          .onAreaChange((_: Area, area: Area) => { this.measureMainSafe(area) })
       }
-      .width('100%').height('100%')
-      .onAreaChange((_oldArea, newArea) => {
-        const width = Number.parseFloat('' + newArea.width)
-        this.compactLayout = Number.isFinite(width) && width < 760
-      })
+      .mode(NavigationMode.Stack)
+      .title({ builder: this.MainHeader, height: this.mainTitleHeight }, this.mainTitle)
+      .titleMode(NavigationTitleMode.Mini).hideBackButton(true).hideToolBar(true)
+      .width('100%').height('100%').backgroundColor($r('sys.color.background_secondary'))
 
       if (!this.historySelectionMode) {
-        BottomDock({ activePage: this.activePage, onPageChanged: (page: string) => { this.activePage = page } })
+        Stack({ alignContent: Alignment.Bottom }) {
+          BottomDock({ activePage: this.activePage, onPageChanged: (page: string) => { this.activePage = page } })
+        }
+        .width(LayoutPolicy.matchParent).height(LayoutPolicy.matchParent)
+        .ignoreLayoutSafeArea([LayoutSafeAreaType.SYSTEM], [LayoutSafeAreaEdge.BOTTOM])
+        .hitTestBehavior(HitTestMode.Transparent)
+        .onAreaChange((_: Area, area: Area) => { this.dockViewport.measureScroll(area) })
       }
       if (this.pairingTarget) {
         PairingOverlay({
@@ -438,8 +495,8 @@ struct Index {
     }
     .width('100%')
     .height('100%')
-    .backgroundColor($r('app.color.app_background'))
-    .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+    .backgroundColor($r('sys.color.background_secondary'))
+    .expandSafeArea([SafeAreaType.SYSTEM, SafeAreaType.CUTOUT], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
   }
 
   @Builder
@@ -473,9 +530,10 @@ struct Index {
     .alignItems(HorizontalAlign.Start)
     .justifyContent(FlexAlign.Start)
     .padding({ left: this.compactLayout ? 18 : 30, right: this.compactLayout ? 18 : 30,
-      top: this.historySelectionMode && this.activePage === 'history' ? 4 : 52,
-      // Let content scroll behind the capsule, but stop its last item 20vp above the capsule.
-      bottom: this.historySelectionMode ? 28 : BOTTOM_DOCK_TOP_INSET_VP + 20 })
+      top: this.mainTitleHeight + this.mainScrollInsets.top + 8,
+      // 内容穿过系统栏和胶囊；滚到底仍停在可点区域，额外留 20vp。
+      bottom: this.historySelectionMode ? this.mainScrollInsets.bottom + 28 :
+        dockTailInset(this.mainScrollInsets.bottom, this.dockBottomExtension, BOTTOM_DOCK_TOP_INSET_VP, 20) })
   }
 
   @Builder
