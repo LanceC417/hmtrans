@@ -31,7 +31,19 @@ try {
   const page = await load('pages/Index.ets');
   assert.match(page, /Image\(\$r\('app\.media\.app_icon'\)\)\.width\(28\)\.height\(28\)\.objectFit\(ImageFit\.Contain\)\s*\.borderRadius\(7\)\.clip\(true\)/);
   assert.doesNotMatch(page, /app\.media\.startup_logo/);
+  const app = JSON.parse(await readFile(join(root, 'AppScope/app.json5'), 'utf8')).app;
+  assert.equal(app.icon, '$media:app_layered_icon');
+  const media = join(root, 'AppScope/resources/base/media');
+  const layers = JSON.parse(await readFile(join(media, 'app_layered_icon.json'), 'utf8'))['layered-image'];
+  assert.deepEqual(layers, { background: '$media:app_icon_background', foreground: '$media:app_icon_foreground' });
+  for (const [layer, expectedColorType] of [['background', 2], ['foreground', 6]]) {
+    const png = await readFile(join(media, 'app_icon_' + layer + '.png'));
+    assert.equal(png.readUInt32BE(16), 1024);
+    assert.equal(png.readUInt32BE(20), 1024);
+    assert.equal(png[25], expectedColorType);
+  }
   const moduleConfig = await readFile(join(root, 'entry/src/main/module.json5'), 'utf8');
+  assert.match(moduleConfig, /"icon"\s*:\s*"\$media:app_layered_icon"/);
   assert.match(moduleConfig, /"startWindowIcon"\s*:\s*"\$media:startup_logo"/);
   const entry = await load('entryability/EntryAbility.ets');
   const settings = await load('components/SettingsPage.ets');
