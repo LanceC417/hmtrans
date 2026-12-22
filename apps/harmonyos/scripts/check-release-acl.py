@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""校验 HM互传 build 23 发布包、清单声明与 marketRelease 签名 Profile 的一致性。
+"""校验 HM互传当前发布包、清单声明与 marketRelease 签名 Profile 的一致性。
 
 规则来源（仓库内可复核）：
 - 接收目录使用 DocumentViewPicker(DOWNLOAD).save() 返回的授权目录 URI，
@@ -208,7 +208,7 @@ def select_artifact(explicit):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(
-        description="校验 build 23 发布包与 marketRelease 签名 Profile 的 ACL 一致性",
+        description="校验当前发布包与 marketRelease 签名 Profile 的 ACL 一致性",
     )
     parser.add_argument("--artifact", help="指定 .app 或 .hap；默认优先已签名市场 APP 包")
     parser.add_argument("--profile", help="指定 .p7b Profile；默认读取 build-profile.json5")
