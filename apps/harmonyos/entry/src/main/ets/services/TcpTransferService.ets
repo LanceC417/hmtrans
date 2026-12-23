@@ -92,10 +92,18 @@ interface TreeProgressState {
 
 /** 清单体积很小，直接在内存里算 SHA-256。 */
 function sha256Text(text: string): string {
-  const md = cryptoFramework.createMd('SHA256')
-  const blob: cryptoFramework.DataBlob = { data: new Uint8Array(stringToArrayBuffer(text)) }
-  md.updateSync(blob)
-  return toHex(md.digestSync().data)
+  if (!canIUse('SystemCapability.Security.CryptoFramework.MessageDigest')) {
+    throw new Error('当前设备不支持 SHA-256 文件校验')
+  }
+  try {
+    // @SuppressWarnings syscap
+    const md = cryptoFramework.createMd('SHA256')
+    const blob: cryptoFramework.DataBlob = { data: new Uint8Array(stringToArrayBuffer(text)) }
+    md.updateSync(blob)
+    return toHex(md.digestSync().data)
+  } catch (err) {
+    throw new Error(`目录树 SHA-256 校验失败：${errorText(err)}`)
+  }
 }
 
 const MAX_CONTROL_LINE_CHARS: number = 64 * 1024
@@ -687,6 +695,10 @@ export class TcpTransferService {
             continue
           }
           const base = sent
+          if (!canIUse('SystemCapability.Security.CryptoFramework.MessageDigest')) {
+            throw new Error('当前设备不支持 SHA-256 文件校验')
+          }
+          // @SuppressWarnings syscap
           const md = cryptoFramework.createMd('SHA256')
           const file = fs.openSync(item.path, fs.OpenMode.READ_ONLY)
           const buffer = new ArrayBuffer(TREE_SEND_CHUNK_SIZE)
@@ -1633,135 +1645,139 @@ export class TcpTransferService {
     callbacks: TransferCallbacks,
     queue: TreeByteQueue
   ): Promise<string> {
-    const manifestSize = meta.manifestSize ?? 0
-    if (manifestSize <= 0 || manifestSize > 32 * 1024 * 1024) {
-      throw new Error('目录树清单大小非法')
-    }
-
-    const safeId = safeReceiveFileName(meta.transferId)
-    const treeRoot = `${stagingDir}/${safeId}-tree`
-    const manifestPath = `${stagingDir}/${safeId}-tree.manifest.json`
-    const progressPath = `${stagingDir}/${safeId}-tree.progress.json`
-    try { fs.mkdirSync(treeRoot) } catch (_) {}
-
-    // 清单按声明长度精确读取，随后立即校验哈希，避免把伪造清单落到磁盘。
-    const manifestBytes = await this.readExactBytes(queue, manifestSize)
-    const manifestText = arrayBufferToString(manifestBytes)
-    const manifestDigest = await sha256Text(manifestText)
-    if (manifestDigest !== meta.sha256) {
-      throw new Error('目录树清单 SHA-256 不一致')
-    }
-    const manifest = parseTreeManifest(manifestText)
-    if (manifest.transferId !== meta.transferId) {
-      throw new Error('目录树清单任务不匹配')
-    }
     try {
-      validateTreeManifest(manifest)
-    } catch (err) {
-      // 清单总大小超限要回显实际值与上限，而不是只给通用协议错误。
-      let manifestTotal = 0
-      for (let index = 0; index < manifest.entries.length; index += 1) {
-        if (!isDirectoryEntry(manifest.entries[index])) manifestTotal += manifest.entries[index].size
+      const manifestSize = meta.manifestSize ?? 0
+      if (manifestSize <= 0 || manifestSize > 32 * 1024 * 1024) {
+        throw new Error('目录树清单大小非法')
       }
-      const manifestViolation = treeTotalSizeViolation(manifestTotal)
-      if (manifestViolation.length > 0) {
-        throw new Error(treeTotalSizeViolationMessage(manifestTotal))
-      }
-      throw err as Error
-    }
 
-    let declaredTotal = 0
-    for (let index = 0; index < manifest.entries.length; index += 1) {
-      if (!isDirectoryEntry(manifest.entries[index])) declaredTotal += manifest.entries[index].size
-    }
-    if (declaredTotal !== meta.fileSize) {
-      throw new Error('目录树清单大小与元数据不一致')
-    }
-    if (meta.entryCount !== undefined && meta.entryCount !== manifest.entries.length) {
-      throw new Error('目录树条目数与元数据不一致')
-    }
-
-    // 断点续传必须重新校验已落盘条目的真实内容，不能只看大小；
-    // 任一已声明条目缺失或哈希不符就整树从 0 重收，绝不发布未经验证的目录。
-    let verifiedIndex = 0
-    const savedIndex = this.loadTreeProgress(progressPath, meta.sha256)
-    if (savedIndex > 0) {
-      verifiedIndex = await this.verifyTreePrefix(manifest, treeRoot, Math.min(savedIndex, manifest.entries.length))
-    }
-    if (verifiedIndex !== savedIndex) {
-      verifiedIndex = 0
-    }
-    if (verifiedIndex === 0) {
-      this.removeRecursively(treeRoot)
+      const safeId = safeReceiveFileName(meta.transferId)
+      const treeRoot = `${stagingDir}/${safeId}-tree`
+      const manifestPath = `${stagingDir}/${safeId}-tree.manifest.json`
+      const progressPath = `${stagingDir}/${safeId}-tree.progress.json`
       try { fs.mkdirSync(treeRoot) } catch (_) {}
-    }
 
-    // 空间检查按剩余条目计算，避免与已完成部分重复占用。
-    let remainingBytes = 0
-    for (let index = verifiedIndex; index < manifest.entries.length; index += 1) {
-      if (!isDirectoryEntry(manifest.entries[index])) remainingBytes += manifest.entries[index].size
-    }
-    const availableBytes = statfs.getFreeSizeSync(stagingDir)
-    if (availableBytes < remainingBytes + STORAGE_SAFETY_MARGIN_BYTES) {
-      await connection.send({
-        data: encodeJsonLine(encodeTreeManifestAck(meta.transferId, false, 'insufficient_space', 0)),
-      })
-      throw new Error('目录树接收空间不足')
-    }
-
-    try {
-      const manifestFile = fs.openSync(manifestPath, fs.OpenMode.CREATE | fs.OpenMode.TRUNC | fs.OpenMode.READ_WRITE)
-      try { fs.writeSync(manifestFile.fd, manifestText) } finally { fs.closeSync(manifestFile) }
-    } catch (_) {}
-    await connection.send({ data: encodeJsonLine(encodeTreeManifestAck(meta.transferId, true, undefined, verifiedIndex)) })
-
-    let completed = verifiedIndex
-    let receivedBytes = 0
-    for (let index = 0; index < verifiedIndex; index += 1) {
-      if (!isDirectoryEntry(manifest.entries[index])) receivedBytes += manifest.entries[index].size
-    }
-    let lastReportedAt = 0
-    let lastReportedBytes = -1
-    const reportTreeProgress = (bytes: number): void => {
-      const now = Date.now()
-      if (bytes === lastReportedBytes || (bytes < meta.fileSize && now - lastReportedAt < 100)) return
-      lastReportedAt = now
-      lastReportedBytes = bytes
-      callbacks.onProgress(bytes, meta.fileSize, meta)
-    }
-    reportTreeProgress(receivedBytes)
-
-    for (let index = verifiedIndex; index < manifest.entries.length; index += 1) {
-      const entry = manifest.entries[index]
-      const destination = `${treeRoot}/${entry.path}`
-      if (isDirectoryEntry(entry)) {
-        // 空目录是合法条目，必须原样建出来。
-        try { fs.mkdirSync(destination, true) } catch (_) {}
-      } else {
-        const parent = destination.substring(0, destination.lastIndexOf('/'))
-        try { fs.mkdirSync(parent, true) } catch (_) {}
-        const base = receivedBytes
-        await this.writeEntryBytes(queue, destination, entry.size, (current: number) => {
-          reportTreeProgress(base + current)
-        })
-        const actual = await sha256FileAsync(destination)
-        if (actual !== entry.sha256) {
-          throw new Error(`目录树条目校验失败：${entry.path}`)
-        }
-        receivedBytes += entry.size
-        reportTreeProgress(receivedBytes)
+      // 清单按声明长度精确读取，随后立即校验哈希，避免把伪造清单落到磁盘。
+      const manifestBytes = await this.readExactBytes(queue, manifestSize)
+      const manifestText = arrayBufferToString(manifestBytes)
+      const manifestDigest = await sha256Text(manifestText)
+      if (manifestDigest !== meta.sha256) {
+        throw new Error('目录树清单 SHA-256 不一致')
       }
-      completed = index + 1
-      this.saveTreeProgress(progressPath, meta.sha256, completed)
-    }
+      const manifest = parseTreeManifest(manifestText)
+      if (manifest.transferId !== meta.transferId) {
+        throw new Error('目录树清单任务不匹配')
+      }
+      try {
+        validateTreeManifest(manifest)
+      } catch (err) {
+        // 清单总大小超限要回显实际值与上限，而不是只给通用协议错误。
+        let manifestTotal = 0
+        for (let index = 0; index < manifest.entries.length; index += 1) {
+          if (!isDirectoryEntry(manifest.entries[index])) manifestTotal += manifest.entries[index].size
+        }
+        const manifestViolation = treeTotalSizeViolation(manifestTotal)
+        if (manifestViolation.length > 0) {
+          throw new Error(treeTotalSizeViolationMessage(manifestTotal))
+        }
+        throw err as Error
+      }
 
-    // 全部条目校验通过后才整体发布，用户不会看到半成品目录。
-    const destination = this.availableDestination(receiveDirectory, safeReceiveFileName(manifest.rootName))
-    this.movePathSafely(treeRoot, destination)
-    try { fs.unlinkSync(manifestPath) } catch (_) {}
-    try { fs.unlinkSync(progressPath) } catch (_) {}
-    await connection.send({ data: encodeJsonLine(createTransferResult(meta.transferId, meta.sha256)) })
-    return destination
+      let declaredTotal = 0
+      for (let index = 0; index < manifest.entries.length; index += 1) {
+        if (!isDirectoryEntry(manifest.entries[index])) declaredTotal += manifest.entries[index].size
+      }
+      if (declaredTotal !== meta.fileSize) {
+        throw new Error('目录树清单大小与元数据不一致')
+      }
+      if (meta.entryCount !== undefined && meta.entryCount !== manifest.entries.length) {
+        throw new Error('目录树条目数与元数据不一致')
+      }
+
+      // 断点续传必须重新校验已落盘条目的真实内容，不能只看大小；
+      // 任一已声明条目缺失或哈希不符就整树从 0 重收，绝不发布未经验证的目录。
+      let verifiedIndex = 0
+      const savedIndex = this.loadTreeProgress(progressPath, meta.sha256)
+      if (savedIndex > 0) {
+        verifiedIndex = await this.verifyTreePrefix(manifest, treeRoot, Math.min(savedIndex, manifest.entries.length))
+      }
+      if (verifiedIndex !== savedIndex) {
+        verifiedIndex = 0
+      }
+      if (verifiedIndex === 0) {
+        this.removeRecursively(treeRoot)
+        try { fs.mkdirSync(treeRoot) } catch (_) {}
+      }
+
+      // 空间检查按剩余条目计算，避免与已完成部分重复占用。
+      let remainingBytes = 0
+      for (let index = verifiedIndex; index < manifest.entries.length; index += 1) {
+        if (!isDirectoryEntry(manifest.entries[index])) remainingBytes += manifest.entries[index].size
+      }
+      const availableBytes = statfs.getFreeSizeSync(stagingDir)
+      if (availableBytes < remainingBytes + STORAGE_SAFETY_MARGIN_BYTES) {
+        await connection.send({
+          data: encodeJsonLine(encodeTreeManifestAck(meta.transferId, false, 'insufficient_space', 0)),
+        })
+        throw new Error('目录树接收空间不足')
+      }
+
+      try {
+        const manifestFile = fs.openSync(manifestPath, fs.OpenMode.CREATE | fs.OpenMode.TRUNC | fs.OpenMode.READ_WRITE)
+        try { fs.writeSync(manifestFile.fd, manifestText) } finally { fs.closeSync(manifestFile) }
+      } catch (_) {}
+      await connection.send({ data: encodeJsonLine(encodeTreeManifestAck(meta.transferId, true, undefined, verifiedIndex)) })
+
+      let completed = verifiedIndex
+      let receivedBytes = 0
+      for (let index = 0; index < verifiedIndex; index += 1) {
+        if (!isDirectoryEntry(manifest.entries[index])) receivedBytes += manifest.entries[index].size
+      }
+      let lastReportedAt = 0
+      let lastReportedBytes = -1
+      const reportTreeProgress = (bytes: number): void => {
+        const now = Date.now()
+        if (bytes === lastReportedBytes || (bytes < meta.fileSize && now - lastReportedAt < 100)) return
+        lastReportedAt = now
+        lastReportedBytes = bytes
+        callbacks.onProgress(bytes, meta.fileSize, meta)
+      }
+      reportTreeProgress(receivedBytes)
+
+      for (let index = verifiedIndex; index < manifest.entries.length; index += 1) {
+        const entry = manifest.entries[index]
+        const destination = `${treeRoot}/${entry.path}`
+        if (isDirectoryEntry(entry)) {
+          // 空目录是合法条目，必须原样建出来。
+          try { fs.mkdirSync(destination, true) } catch (_) {}
+        } else {
+          const parent = destination.substring(0, destination.lastIndexOf('/'))
+          try { fs.mkdirSync(parent, true) } catch (_) {}
+          const base = receivedBytes
+          await this.writeEntryBytes(queue, destination, entry.size, (current: number) => {
+            reportTreeProgress(base + current)
+          })
+          const actual = await sha256FileAsync(destination)
+          if (actual !== entry.sha256) {
+            throw new Error(`目录树条目校验失败：${entry.path}`)
+          }
+          receivedBytes += entry.size
+          reportTreeProgress(receivedBytes)
+        }
+        completed = index + 1
+        this.saveTreeProgress(progressPath, meta.sha256, completed)
+      }
+
+      // 全部条目校验通过后才整体发布，用户不会看到半成品目录。
+      const destination = this.availableDestination(receiveDirectory, safeReceiveFileName(manifest.rootName))
+      this.movePathSafely(treeRoot, destination)
+      try { fs.unlinkSync(manifestPath) } catch (_) {}
+      try { fs.unlinkSync(progressPath) } catch (_) {}
+      await connection.send({ data: encodeJsonLine(createTransferResult(meta.transferId, meta.sha256)) })
+      return destination
+    } catch (err) {
+      throw err instanceof Error ? err : new Error(`目录树接收失败: ${errorText(err)}`)
+    }
   }
 
   /** 从队列精确读取指定字节数。 */
@@ -1780,30 +1796,34 @@ export class TcpTransferService {
   /** 把一个条目的字节写入目标文件，按声明长度精确落盘。 */
   private async writeEntryBytes(queue: TreeByteQueue, destination: string, size: number,
     onProgress: (current: number) => void): Promise<void> {
-    const file = fs.openSync(destination, fs.OpenMode.CREATE | fs.OpenMode.TRUNC | fs.OpenMode.WRITE_ONLY)
-    let written = 0
     try {
-      while (written < size) {
-        const chunk = await queue.next(size - written)
-        if (chunk === undefined) throw new Error('目录树条目读取中断')
-        // 官方文档规定 writeSync 返回实际写入长度且可能小于请求长度，必须按返回值补写剩余字节。
-        let piece: ArrayBuffer = chunk
-        while (piece.byteLength > 0) {
-          const bytesWritten = fs.writeSync(file.fd, piece)
-          if (bytesWritten <= 0) {
-            throw new Error(`目录树条目写入停滞：${basenameForLog(destination)}|offset=${written}`)
+      const file = fs.openSync(destination, fs.OpenMode.CREATE | fs.OpenMode.TRUNC | fs.OpenMode.WRITE_ONLY)
+      let written = 0
+      try {
+        while (written < size) {
+          const chunk = await queue.next(size - written)
+          if (chunk === undefined) throw new Error('目录树条目读取中断')
+          // 官方文档规定 writeSync 返回实际写入长度且可能小于请求长度，必须按返回值补写剩余字节。
+          let piece: ArrayBuffer = chunk
+          while (piece.byteLength > 0) {
+            const bytesWritten = fs.writeSync(file.fd, piece)
+            if (bytesWritten <= 0) {
+              throw new Error(`目录树条目写入停滞：${basenameForLog(destination)}|offset=${written}`)
+            }
+            piece = piece.slice(bytesWritten)
           }
-          piece = piece.slice(bytesWritten)
+          written += chunk.byteLength
+          onProgress(written)
         }
-        written += chunk.byteLength
-        onProgress(written)
+      } finally {
+        try { fs.closeSync(file) } catch (_) {}
       }
-    } finally {
-      try { fs.closeSync(file) } catch (_) {}
-    }
-    const actualSize = fs.statSync(destination).size
-    if (actualSize !== size) {
-      throw new Error(`目录树条目落盘大小不符：期望 ${size} 实际 ${actualSize}|${basenameForLog(destination)}`)
+      const actualSize = fs.statSync(destination).size
+      if (actualSize !== size) {
+        throw new Error(`目录树条目落盘大小不符：期望 ${size} 实际 ${actualSize}|${basenameForLog(destination)}`)
+      }
+    } catch (err) {
+      throw err instanceof Error ? err : new Error(`目录树条目写入失败: ${errorText(err)}`)
     }
   }
 
@@ -1894,27 +1914,35 @@ export class TcpTransferService {
     } catch (err) {
       logWarn('MOVE-RENAME-FALLBACK', `dest=${basenameForLog(destination)}|error=${errorText(err)}`)
     }
-    const stat = fs.statSync(source)
-    if (stat.isDirectory()) {
-      this.copyDirectoryRecursively(source, destination)
-      this.removeRecursively(source)
-    } else {
-      fs.copyFileSync(source, destination)
-      fs.unlinkSync(source)
+    try {
+      const stat = fs.statSync(source)
+      if (stat.isDirectory()) {
+        this.copyDirectoryRecursively(source, destination)
+        this.removeRecursively(source)
+      } else {
+        fs.copyFileSync(source, destination)
+        fs.unlinkSync(source)
+      }
+    } catch (err) {
+      throw err instanceof Error ? err : new Error(`跨文件系统发布失败：${errorText(err)}`)
     }
   }
 
   private copyDirectoryRecursively(source: string, destination: string): void {
-    fs.mkdirSync(destination, true)
-    fs.listFileSync(source).forEach((name: string) => {
-      const childSource = `${source}/${name}`
-      const childDestination = `${destination}/${name}`
-      if (fs.statSync(childSource).isDirectory()) {
-        this.copyDirectoryRecursively(childSource, childDestination)
-      } else {
-        fs.copyFileSync(childSource, childDestination)
-      }
-    })
+    try {
+      fs.mkdirSync(destination, true)
+      fs.listFileSync(source).forEach((name: string) => {
+        const childSource = `${source}/${name}`
+        const childDestination = `${destination}/${name}`
+        if (fs.statSync(childSource).isDirectory()) {
+          this.copyDirectoryRecursively(childSource, childDestination)
+        } else {
+          fs.copyFileSync(childSource, childDestination)
+        }
+      })
+    } catch (err) {
+      throw err instanceof Error ? err : new Error(`目录复制失败: ${errorText(err)}`)
+    }
   }
 
   /** 在私有目录解压已校验的文件夹，最后只发布一个完整目录。 */

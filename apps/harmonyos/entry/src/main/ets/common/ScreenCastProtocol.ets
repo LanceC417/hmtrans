@@ -93,12 +93,20 @@ export class ScreenCastCipher {
   constructor(secretHex: string, sessionId: string, purpose: string = 'screen-cast-media-v1') {
     if (!sessionId.length) throw new Error('投屏会话标识无效')
     const keyBytes = derivePurposeKey(secretHex, purpose, sessionId)
+    if (!canIUse('SystemCapability.Security.CryptoFramework.Key.SymKey')) {
+      throw new Error('当前设备不支持投屏加密密钥')
+    }
+    // @SuppressWarnings syscap
     const generator = cryptoFramework.createSymKeyGenerator('AES256')
     this.key = generator.convertKeySync({ data: keyBytes })
   }
 
   async encrypt(plain: ArrayBuffer, aad: ArrayBuffer): Promise<ArrayBuffer> {
     try {
+      if (!canIUse('SystemCapability.Security.CryptoFramework.Rand') || !canIUse('SystemCapability.Security.CryptoFramework.Cipher')) {
+        throw new Error('当前设备不支持安全投屏加密')
+      }
+      // @SuppressWarnings syscap
       const nonce = cryptoFramework.createRandom().generateRandomSync(12).data
       const params: cryptoFramework.GcmParamsSpec = {
         algName: 'GcmParamsSpec',
@@ -106,10 +114,13 @@ export class ScreenCastCipher {
         aad: { data: new Uint8Array(aad) },
         authTag: { data: new Uint8Array(16) },
       }
+      // @SuppressWarnings syscap
       const cipher = cryptoFramework.createCipher('AES256|GCM|NoPadding')
       // 编码回调最终回到 ArkUI 运行时；使用异步密码接口把 AES-GCM 原生计算移出
       // 当前 JS 调度片段，避免 2K/高帧率时同步加密长期占用界面与心跳任务。
+      // @SuppressWarnings syscap
       await cipher.init(cryptoFramework.CryptoMode.ENCRYPT_MODE, this.key, params)
+      // @SuppressWarnings syscap
       const encrypted = await cipher.doFinal({ data: new Uint8Array(plain) })
       const encryptedBytes = encrypted.data
       // HarmonyOS 6.1 的 GCM doFinalSync 返回 ciphertext || authTag；部分 SDK 实现
@@ -118,12 +129,14 @@ export class ScreenCastCipher {
       if (encryptedBytes.byteLength === plain.byteLength + 16) {
         return concatBuffers([exactArrayBuffer(nonce), exactArrayBuffer(encryptedBytes)])
       }
-      if (encryptedBytes.byteLength === plain.byteLength && params.authTag.data.byteLength === 16) {
-        return concatBuffers([
-          exactArrayBuffer(nonce),
-          exactArrayBuffer(encryptedBytes),
-          exactArrayBuffer(params.authTag.data),
-        ])
+      if (encryptedBytes.byteLength === plain.byteLength) {
+        // @SuppressWarnings syscap
+        const authTag = params.authTag.data
+        if (authTag.byteLength === 16) {
+          return concatBuffers([
+            exactArrayBuffer(nonce), exactArrayBuffer(encryptedBytes), exactArrayBuffer(authTag),
+          ])
+        }
       }
       throw new Error(`AES-GCM 输出长度异常：${encryptedBytes.byteLength}`)
     } catch (err) {
@@ -134,6 +147,9 @@ export class ScreenCastCipher {
   async decrypt(sealed: ArrayBuffer, aad: ArrayBuffer): Promise<ArrayBuffer> {
     if (sealed.byteLength < 28) throw new Error('投屏加密包长度无效')
     try {
+      if (!canIUse('SystemCapability.Security.CryptoFramework.Cipher')) {
+        throw new Error('当前设备不支持安全投屏解密')
+      }
       const bytes = new Uint8Array(sealed)
       const nonce = bytes.slice(0, 12)
       const tag = bytes.slice(bytes.length - 16)
@@ -144,8 +160,11 @@ export class ScreenCastCipher {
         aad: { data: new Uint8Array(aad) },
         authTag: { data: tag },
       }
+      // @SuppressWarnings syscap
       const cipher = cryptoFramework.createCipher('AES256|GCM|NoPadding')
+      // @SuppressWarnings syscap
       await cipher.init(cryptoFramework.CryptoMode.DECRYPT_MODE, this.key, params)
+      // @SuppressWarnings syscap
       const plain = await cipher.doFinal({ data: ciphertext })
       return exactArrayBuffer(plain.data)
     } catch (err) {

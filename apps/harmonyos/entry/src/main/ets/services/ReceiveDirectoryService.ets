@@ -31,8 +31,12 @@ class SystemReceiveDirectoryAccess implements ReceiveDirectoryAccess {
   }
 
   async persistDirectoryPermission(uri: string): Promise<void> {
-    await fileShare.persistPermission([{ uri, operationMode: fileShare.OperationMode.READ_MODE |
-      fileShare.OperationMode.WRITE_MODE }])
+    try {
+      await fileShare.persistPermission([{ uri, operationMode: fileShare.OperationMode.READ_MODE |
+        fileShare.OperationMode.WRITE_MODE }])
+    } catch (err) {
+      throw new Error(`接收目录授权保存失败：${errorText(err)}`)
+    }
   }
 
   ensureWritableDirectory(directory: string): void {

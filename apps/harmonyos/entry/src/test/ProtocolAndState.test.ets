@@ -439,6 +439,17 @@ class ReceiveDirectoryAccessFake implements ReceiveDirectoryAccess {
   }
 }
 
+function hasAuthenticationCrypto(): boolean {
+  return canIUse('SystemCapability.Security.CryptoFramework.Kdf') &&
+    canIUse('SystemCapability.Security.CryptoFramework.Key.SymKey') &&
+    canIUse('SystemCapability.Security.CryptoFramework.Mac')
+}
+
+function hasCastCrypto(): boolean {
+  return hasAuthenticationCrypto() && canIUse('SystemCapability.Security.CryptoFramework.Rand') &&
+    canIUse('SystemCapability.Security.CryptoFramework.Cipher')
+}
+
 export default function protocolAndStateTest(): void {
   describe('HMTrans protocol and state', () => {
     it('normalizes pairing code and keeps identity fields', 0, () => {
@@ -518,6 +529,12 @@ export default function protocolAndStateTest(): void {
 
     it('binds unpair request to both stable device identities', 0, () => {
       const secret = '33'.repeat(32)
+      if (!hasAuthenticationCrypto()) {
+        let rejected = false
+        try { authenticatedUnpairRequest('pad-id', 'pad-fingerprint', 'mac-id', secret) } catch (_) { rejected = true }
+        expect(rejected).assertTrue()
+        return
+      }
       const request = authenticatedUnpairRequest('pad-id', 'pad-fingerprint', 'mac-id', secret)
       expect(request.type).assertEqual('unpair_request')
       expect(request.requesterDeviceId).assertEqual('pad-id')
@@ -528,6 +545,14 @@ export default function protocolAndStateTest(): void {
 
     it('rejects tampered authenticated file metadata', 0, () => {
       const secret = '44'.repeat(32)
+      if (!hasAuthenticationCrypto()) {
+        let rejected = false
+        try {
+          authenticateFileMeta(createFileMeta('report.pdf', 123, 'a'.repeat(64)), secret)
+        } catch (_) { rejected = true }
+        expect(rejected).assertTrue()
+        return
+      }
       const signed = authenticateFileMeta(
         createFileMeta('report.pdf', 123, 'a'.repeat(64), 'mac-id', 'Mac', 'macOS', 'transfer-1',
           'file', 'report.pdf', 123, 1, 'mac-fingerprint'),
@@ -894,6 +919,10 @@ export default function protocolAndStateTest(): void {
         version: 1,
       }
 
+      if (!canIUse('SystemCapability.Security.CryptoFramework.MessageDigest')) {
+        expect(() => rebindTreeSource(tree, 'group-0-0')).assertThrowError('当前设备不支持 SHA-256 摘要能力')
+        return
+      }
       const rebound = rebindTreeSource(tree, 'group-0-0')
 
       expect(rebound === tree).assertFalse()
@@ -929,6 +958,10 @@ export default function protocolAndStateTest(): void {
         version: 2,
       }
 
+      if (!canIUse('SystemCapability.Security.CryptoFramework.MessageDigest')) {
+        expect(() => rebindTreeSource(tree, 'group-1-0')).assertThrowError('当前设备不支持 SHA-256 摘要能力')
+        return
+      }
       const rebound = rebindTreeSource(tree, 'group-1-0')
       expect(rebound.version).assertEqual(2)
       const manifest = parseTreeManifest(rebound.manifestText)
@@ -942,6 +975,12 @@ export default function protocolAndStateTest(): void {
     it('authenticates and rejects tampered tree-v2 entry digests', 0, () => {
       const secret = 'cd'.repeat(32)
       const digest = '1'.repeat(64)
+      if (!hasAuthenticationCrypto()) {
+        let rejected = false
+        try { authenticateTreeEntry(secret, 'transfer-v2', 7, '图库/a.jpg', 8, digest) } catch (_) { rejected = true }
+        expect(rejected).assertTrue()
+        return
+      }
       const trailer = authenticateTreeEntry(secret, 'transfer-v2', 7, '图库/a.jpg', 8, digest)
       const text = treeEntryAuthenticationText('transfer-v2', 7, '图库/a.jpg', 8, digest)
       expect(text.length > 0).assertTrue()
@@ -1063,6 +1102,15 @@ export default function protocolAndStateTest(): void {
     })
 
     it('encrypts cast frames and rejects modified authentication data', 0, async () => {
+      if (!hasCastCrypto()) {
+        let rejected = false
+        try {
+          const unsupported = new ScreenCastCipher('22'.repeat(32), 'unsupported-test')
+          await unsupported.encrypt(stringToArrayBuffer('test-frame'), stringToArrayBuffer('test-header'))
+        } catch (_) { rejected = true }
+        expect(rejected).assertTrue()
+        return
+      }
       const secret = '11'.repeat(32)
       const cipher = new ScreenCastCipher(secret, 'session-1')
       const plain = stringToArrayBuffer('screen-frame')
@@ -1101,6 +1149,15 @@ export default function protocolAndStateTest(): void {
     })
 
     it('rejects media ciphertext replayed after a TCP reconnect', 0, async () => {
+      if (!hasCastCrypto()) {
+        let rejected = false
+        try {
+          const unsupported = new ScreenCastCipher('22'.repeat(32), 'unsupported-test')
+          await unsupported.encrypt(stringToArrayBuffer('test-frame'), stringToArrayBuffer('test-header'))
+        } catch (_) { rejected = true }
+        expect(rejected).assertTrue()
+        return
+      }
       const secret = '22'.repeat(32)
       const previous = new ScreenCastCipher(secret, 'session|connection-a')
       const reconnected = new ScreenCastCipher(secret, 'session|connection-b')

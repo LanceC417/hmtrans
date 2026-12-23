@@ -130,20 +130,32 @@ class SystemArchiveStorage implements ArchiveStorage {
         onProgress(progress.processedSize, progress.totalSize)
       }
     }
-    await fs.copy(sourceUri, fileUri.getUriFromPath(destinationPath), options)
+    try {
+      await fs.copy(sourceUri, fileUri.getUriFromPath(destinationPath), options)
+    } catch (err) {
+      throw new Error(`目录复制失败：${errorText(err)}`)
+    }
   }
 
   async summarizeDirectory(path: string): Promise<ArchiveDirectorySummary> {
-    const values = await taskpool.execute(directorySummaryTask, path) as Array<number>
-    return { size: values[0] ?? 0, count: values[1] ?? 0 }
+    try {
+      const values = await taskpool.execute(directorySummaryTask, path) as Array<number>
+      return { size: values[0] ?? 0, count: values[1] ?? 0 }
+    } catch (err) {
+      throw new Error(`目录统计任务失败：${errorText(err)}`)
+    }
   }
 
   async compressDirectory(sourcePath: string, archivePath: string): Promise<void> {
-    await zlib.compressFile(sourcePath, archivePath, {
-      level: zlib.CompressLevel.COMPRESS_LEVEL_DEFAULT_COMPRESSION,
-      memLevel: zlib.MemLevel.MEM_LEVEL_DEFAULT,
-      strategy: zlib.CompressStrategy.COMPRESS_STRATEGY_DEFAULT_STRATEGY,
-    })
+    try {
+      await zlib.compressFile(sourcePath, archivePath, {
+        level: zlib.CompressLevel.COMPRESS_LEVEL_DEFAULT_COMPRESSION,
+        memLevel: zlib.MemLevel.MEM_LEVEL_DEFAULT,
+        strategy: zlib.CompressStrategy.COMPRESS_STRATEGY_DEFAULT_STRATEGY,
+      })
+    } catch (err) {
+      throw new Error(`目录压缩失败：${errorText(err)}`)
+    }
   }
 
   removeDirectory(path: string): void {

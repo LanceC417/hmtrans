@@ -53,3 +53,6 @@ work/
 .memsearch/
 .qoder/
 .workbuddy/
+.sign/
+sign-config.json5
+*.csr

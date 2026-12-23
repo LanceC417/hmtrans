@@ -346,7 +346,7 @@ struct Index {
 
   private createMainTitleOptions(): NavigationTitleOptions {
     const options: NavigationTitleOptions = { barStyle: BarStyle.STACK, paddingStart: LengthMetrics.vp(12) }
-    if (deviceInfo.sdkApiVersion >= 26 && deviceInfo.apiAvailable('26.0.0')) {
+    if (deviceInfo.apiAvailable('26.0.0')) {
       // 不给标题栏加实色或空材质：前者盖住渐进模糊，后者会关闭原生材质。
       options.scrollEffectOptions = { scrollEffectType: ScrollEffectType.GRADUAL_BLUR }
       try {
@@ -1145,6 +1145,10 @@ struct Index {
   private regeneratePairingCode(): void {
     let codeNumber: number = 0
     try {
+      if (!canIUse('SystemCapability.Security.CryptoFramework.Rand')) {
+        throw new Error('当前设备不支持安全随机数')
+      }
+      // @SuppressWarnings syscap
       const random = cryptoFramework.createRandom().generateRandomSync(4)
       const bytes = random.data
       const value = (bytes[0] << 24 | bytes[1] << 16 | bytes[2] << 8 | bytes[3]) >>> 0

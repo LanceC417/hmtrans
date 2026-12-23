@@ -32,6 +32,10 @@ function sha256FileTask(uri: string): string {
   let file: fs.File | undefined
   try {
     file = fs.openSync(uri, fs.OpenMode.READ_ONLY)
+    if (!canIUse('SystemCapability.Security.CryptoFramework.MessageDigest')) {
+      throw new Error('当前设备不支持 SHA-256 文件校验')
+    }
+    // @SuppressWarnings syscap
     const md = cryptoFramework.createMd('SHA256')
     const buffer = new ArrayBuffer(DEFAULT_CHUNK_SIZE)
 

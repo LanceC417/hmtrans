@@ -46,7 +46,12 @@ export class PairingInitiatorSession {
     const code = options.code.replace(/\D/g, '')
     if (code.length !== 6) throw new Error('请输入六位配对码')
     this.code = code
+    if (!canIUse('SystemCapability.Security.CryptoFramework.Key.AsymKey') || !canIUse('SystemCapability.Security.CryptoFramework.Key')) {
+      throw new Error('当前设备不支持安全配对密钥生成')
+    }
+    // @SuppressWarnings syscap
     this.keyPair = cryptoFramework.createAsyKeyGenerator('X25519').generateKeyPairSync()
+    // @SuppressWarnings syscap
     const publicKey = base64Encode(this.keyPair.pubKey.getEncoded().data)
     this.request = createPairingRequest(
       options.requesterDeviceId,
@@ -95,7 +100,12 @@ export class PairingResponderSession {
     if (code.length !== 6 || request.securityVersion !== HMTRANS_SECURITY_VERSION) {
       throw new Error('无效安全配对请求')
     }
+    if (!canIUse('SystemCapability.Security.CryptoFramework.Key.AsymKey') || !canIUse('SystemCapability.Security.CryptoFramework.Key')) {
+      throw new Error('当前设备不支持安全配对密钥生成')
+    }
+    // @SuppressWarnings syscap
     const keyPair = cryptoFramework.createAsyKeyGenerator('X25519').generateKeyPairSync()
+    // @SuppressWarnings syscap
     const responderPublicKey = base64Encode(keyPair.pubKey.getEncoded().data)
     const shared = x25519Secret(keyPair, request.requesterPublicKey)
     const transcript = pairingTranscript(request, responderPublicKey)
@@ -266,8 +276,13 @@ function pairingTranscript(request: PairingRequest, responderPublicKey: string):
 
 function x25519Secret(local: cryptoFramework.KeyPair, remotePublicKey: string): Uint8Array {
   try {
+    if (!canIUse('SystemCapability.Security.CryptoFramework.Key.AsymKey') || !canIUse('SystemCapability.Security.CryptoFramework.KeyAgreement')) {
+      throw new Error('当前设备不支持 X25519 密钥协商')
+    }
+    // @SuppressWarnings syscap
     const generator = cryptoFramework.createAsyKeyGenerator('X25519')
     const remote = generator.convertKeySync({ data: base64Decode(remotePublicKey) }, null)
+    // @SuppressWarnings syscap
     return cryptoFramework.createKeyAgreement('X25519').generateSecretSync(local.priKey, remote.pubKey).data
   } catch (_) {
     throw new Error('X25519 临时密钥协商失败')
@@ -285,6 +300,10 @@ function pairingMasterSecret(shared: Uint8Array, authKey: Uint8Array, transcript
 
 function hkdf(key: Uint8Array, salt: Uint8Array, info: Uint8Array): Uint8Array {
   try {
+    if (!canIUse('SystemCapability.Security.CryptoFramework.Kdf')) {
+      throw new Error('当前设备不支持 HKDF 密钥派生')
+    }
+    // @SuppressWarnings syscap
     const kdf = cryptoFramework.createKdf('HKDF|SHA256|EXTRACT_AND_EXPAND')
     const params: cryptoFramework.HKDFSpec = {
       algName: 'HKDF',
@@ -301,6 +320,10 @@ function hkdf(key: Uint8Array, salt: Uint8Array, info: Uint8Array): Uint8Array {
 
 function sha256(value: Uint8Array): Uint8Array {
   try {
+    if (!canIUse('SystemCapability.Security.CryptoFramework.MessageDigest')) {
+      throw new Error('当前设备不支持 SHA-256 摘要')
+    }
+    // @SuppressWarnings syscap
     const digest = cryptoFramework.createMd('SHA256')
     digest.updateSync({ data: value })
     return digest.digestSync().data
@@ -311,8 +334,13 @@ function sha256(value: Uint8Array): Uint8Array {
 
 function hmacHex(keyBytes: Uint8Array, text: string): string {
   try {
+    if (!canIUse('SystemCapability.Security.CryptoFramework.Key.SymKey') || !canIUse('SystemCapability.Security.CryptoFramework.Mac')) {
+      throw new Error('当前设备不支持 HMAC-SHA256')
+    }
+    // @SuppressWarnings syscap
     const generator = cryptoFramework.createSymKeyGenerator('HMAC')
     const key = generator.convertKeySync({ data: keyBytes })
+    // @SuppressWarnings syscap
     const mac = cryptoFramework.createMac('SHA256')
     mac.initSync(key)
     mac.updateSync({ data: utf8(text) })

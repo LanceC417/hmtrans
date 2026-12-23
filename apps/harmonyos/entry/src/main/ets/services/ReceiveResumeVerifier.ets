@@ -180,16 +180,26 @@ export function rewriteReceiveSidecarText(text: string, verifiedBlockCount: numb
 }
 
 function sha256Bytes(bytes: Uint8Array): string {
-  const md = cryptoFramework.createMd('SHA256')
-  const blob: cryptoFramework.DataBlob = { data: bytes }
-  md.updateSync(blob)
-  return toHex(md.digestSync().data)
+  if (!canIUse('SystemCapability.Security.CryptoFramework.MessageDigest')) {
+    throw new Error('当前设备不支持 SHA-256 块校验')
+  }
+  try {
+    // @SuppressWarnings syscap
+    const md = cryptoFramework.createMd('SHA256')
+    const blob: cryptoFramework.DataBlob = { data: bytes }
+    md.updateSync(blob)
+    return toHex(md.digestSync().data)
+  } catch (err) {
+    throw new Error(`块哈希校验失败：${errorText(err)}`)
+  }
 }
 
 function writeAll(fd: number, data: ArrayBuffer): void {
   let piece = data
   while (piece.byteLength > 0) {
-    const written = fs.writeSync(fd, piece)
+    let written: number
+    try { written = fs.writeSync(fd, piece) }
+    catch (err) { throw new Error(`sidecar_write_failed: ${errorText(err)}`) }
     if (written <= 0) {
       throw new Error('sidecar_write_stalled')
     }
@@ -198,11 +208,13 @@ function writeAll(fd: number, data: ArrayBuffer): void {
 }
 
 function writeTextFile(path: string, text: string): void {
-  const file = fs.openSync(path, fs.OpenMode.CREATE | fs.OpenMode.TRUNC | fs.OpenMode.WRITE_ONLY)
+  let file: fs.File | undefined
   try {
-    writeAll(file.fd, stringToArrayBuffer(text))
-  } finally {
-    fs.closeSync(file)
+    file = fs.openSync(path, fs.OpenMode.CREATE | fs.OpenMode.TRUNC | fs.OpenMode.WRITE_ONLY)
+    try { writeAll(file.fd, stringToArrayBuffer(text)) }
+    finally { fs.closeSync(file) }
+  } catch (err) {
+    throw new Error(`sidecar_file_failed: ${errorText(err)}`)
   }
 }
 
@@ -237,26 +249,32 @@ export class ReceiveBlockHashRecorder {
     if (this.chunkSize <= 0 || this.startingOffset < 0 || this.startingOffset % this.chunkSize !== 0) {
       throw new Error('invalid_resume_recorder_offset')
     }
-    if (this.startingOffset === 0) {
-      writeTextFile(this.sidecarPath, this.headerLine + '\n')
-      this.nextIndex = 0
-    } else {
-      const existing = fs.readTextSync(this.sidecarPath)
-      const lines = existing.split('\n')
-      if (lines.length === 0 || lines[0].trim() !== this.headerLine) {
-        throw new Error('resume_sidecar_header_mismatch')
+    let file: fs.File | undefined
+    try {
+      if (this.startingOffset === 0) {
+        writeTextFile(this.sidecarPath, this.headerLine + '\n')
+        this.nextIndex = 0
+      } else {
+        const existing = fs.readTextSync(this.sidecarPath)
+        const lines = existing.split('\n')
+        if (lines.length === 0 || lines[0].trim() !== this.headerLine) {
+          throw new Error('resume_sidecar_header_mismatch')
+        }
+        this.nextIndex = this.startingOffset / this.chunkSize
       }
-      this.nextIndex = this.startingOffset / this.chunkSize
-      const file = fs.openSync(this.sidecarPath, fs.OpenMode.READ_WRITE)
+      file = fs.openSync(this.sidecarPath, fs.OpenMode.READ_WRITE)
       fs.lseek(file.fd, 0, fs.WhenceType.SEEK_END)
       this.file = file
       this.active = true
-      return
+    } catch (err) {
+      // 打开成功但 seek 失败也必须回收文件描述符，不能留下有效的记录器。
+      if (file !== undefined) {
+        try { fs.closeSync(file) } catch (_) {}
+      }
+      this.file = null
+      this.active = false
+      throw new Error(`resume_recorder_start_failed: ${errorText(err)}`)
     }
-    const file = fs.openSync(this.sidecarPath, fs.OpenMode.READ_WRITE)
-    fs.lseek(file.fd, 0, fs.WhenceType.SEEK_END)
-    this.file = file
-    this.active = true
   }
 
   /** 追加一段已落盘数据；只有凑满一个完整块时才写一条记录。 */
@@ -350,11 +368,15 @@ function verifyResumeBlocksTask(requestJson: string): string {
     file = fs.openSync(request.partPath, fs.OpenMode.READ_ONLY)
     const buffer = new ArrayBuffer(request.chunkSize)
     let verified = 0
+    if (!canIUse('SystemCapability.Security.CryptoFramework.MessageDigest')) {
+      throw new Error('当前设备不支持 SHA-256 续传复验')
+    }
     while (verified < hashes.length) {
       const count = fs.readSync(file.fd, buffer, { offset: verified * request.chunkSize, length: request.chunkSize })
       if (count !== request.chunkSize) {
         break
       }
+      // @SuppressWarnings syscap
       const md = cryptoFramework.createMd('SHA256')
       const blob: cryptoFramework.DataBlob = { data: new Uint8Array(buffer.slice(0, count)) }
       md.updateSync(blob)
@@ -451,9 +473,13 @@ export function truncateReceiveResumeFiles(partPath: string, sidecarPath: string
   if (plan.verifiedOffset <= 0) {
     return
   }
-  if (plan.partSize > plan.verifiedOffset) {
-    fs.truncateSync(partPath, plan.verifiedOffset)
+  try {
+    if (plan.partSize > plan.verifiedOffset) {
+      fs.truncateSync(partPath, plan.verifiedOffset)
+    }
+    const text = fs.readTextSync(sidecarPath)
+    writeTextFile(sidecarPath, rewriteReceiveSidecarText(text, plan.verifiedBlockCount))
+  } catch (err) {
+    throw new Error(`resume_truncation_failed: ${errorText(err)}`)
   }
-  const text = fs.readTextSync(sidecarPath)
-  writeTextFile(sidecarPath, rewriteReceiveSidecarText(text, plan.verifiedBlockCount))
 }

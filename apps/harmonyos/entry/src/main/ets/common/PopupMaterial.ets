@@ -104,11 +104,13 @@ export function popupDialogOptions(context: UIContext, builder: CustomBuilder,
     },
     onDidDisappear,
   };
-  if (tryMaterial && deviceInfo.apiAvailable('26.0.0')) {
-    const material = popupModalMaterial();
-    if (material !== undefined) {
-      options.systemMaterial = material;
-      return options;
+  if (deviceInfo.apiAvailable('26.0.0')) {
+    if (tryMaterial) {
+      const material = popupModalMaterial();
+      if (material !== undefined) {
+        options.systemMaterial = material;
+        return options;
+      }
     }
   }
   options.backgroundColor = $r('app.color.modal_backplate');

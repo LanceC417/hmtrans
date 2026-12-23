@@ -8,7 +8,7 @@ const project = resolve(import.meta.dirname, '..');
 const dir = await mkdtemp(join(tmpdir(), 'appearance-check-'));
 try {
   const source = await readFile(join(project, 'entry/src/main/ets/common/AppearanceSettings.ets'), 'utf8');
-  const state = { values: new Map(), applied: [], flushed: 0, failFlush: false };
+  const state = { values: new Map(), applied: [], flushed: 0, failFlush: false, failApply: false };
   const prefs = { getSync: (key, fallback) => state.values.get(key) ?? fallback,
     putSync: (key, value) => state.values.set(key, value),
     flush: async () => { if (state.failFlush) throw new Error('storage failed'); state.flushed++; } };
@@ -18,7 +18,7 @@ try {
   const module = source.replace(/^import .*;\n/gm, '');
   await writeFile(join(dir, 'AppearanceSettings.ts'), 'const { preferences, ConfigurationConstant, i18n } = globalThis.__appearanceTest;\n' + module);
   const { AppearanceSettings } = await import(pathToFileURL(join(dir, 'AppearanceSettings.ts')));
-  const ctx = { getApplicationContext: () => ({ setColorMode: (value) => state.applied.push(['theme', value]) }) };
+  const ctx = { getApplicationContext: () => ({ setColorMode: (value) => { if (state.failApply) throw new Error('system apply failed'); state.applied.push(['theme', value]); } }) };
   assert.equal(AppearanceSettings.read(ctx, 'appearance_theme', 'system'), 'system');
   await AppearanceSettings.save(ctx, 'appearance_theme', 'dark');
   assert.equal(state.values.get('appearance_theme'), 'dark');
@@ -39,6 +39,10 @@ try {
   await assert.rejects(AppearanceSettings.save(ctx, 'appearance_theme', 'light'));
   assert.equal(state.applied.length, count);
   assert.equal(state.values.get('appearance_theme'), 'system'); state.failFlush = false;
+  state.failApply = true;
+  await assert.rejects(AppearanceSettings.save(ctx, 'appearance_theme', 'light'));
+  assert.equal(state.applied.length, count);
+  assert.equal(state.values.get('appearance_theme'), 'system'); state.failApply = false;
   const card = await readFile(join(project, 'entry/src/main/ets/components/AppearanceCard.ets'), 'utf8');
   assert.equal((card.match(/this\.ChoiceRow\(/g) ?? []).length, 2);
   assert.match(card, /\.bindMenu\(/);

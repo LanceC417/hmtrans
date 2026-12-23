@@ -424,8 +424,16 @@ export function encodeTreeEntryResult(transferId: string, index: number, sha256:
 
 /** 清单体积很小，直接在内存里算 SHA-256，不需要走文件哈希任务。 */
 function hashText(text: string): string {
-  const md = cryptoFramework.createMd('SHA256')
-  const blob: cryptoFramework.DataBlob = { data: new Uint8Array(stringToArrayBuffer(text)) }
-  md.updateSync(blob)
-  return toHex(md.digestSync().data)
+  if (canIUse('SystemCapability.Security.CryptoFramework.MessageDigest')) {
+    try {
+      // @SuppressWarnings syscap
+      const md = cryptoFramework.createMd('SHA256')
+      const blob: cryptoFramework.DataBlob = { data: new Uint8Array(stringToArrayBuffer(text)) }
+      md.updateSync(blob)
+      return toHex(md.digestSync().data)
+    } catch (_) {
+      throw new Error('目录树清单 SHA-256 校验失败')
+    }
+  }
+  throw new Error('当前设备不支持 SHA-256 摘要能力')
 }
