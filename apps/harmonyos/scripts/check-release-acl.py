@@ -5,17 +5,16 @@
 - 接收目录使用 DocumentViewPicker(DOWNLOAD).save() 返回的授权目录 URI，
   不再拼接公共 Download 路径，也不再依赖 READ_WRITE_DOWNLOAD_DIRECTORY：
   apps/harmonyos/entry/src/main/ets/services/ReceiveDirectoryService.ets:15-21。
-- 清单已不再声明 READ_WRITE_DOWNLOAD_DIRECTORY，仅保留 7 项运行时权限：
+- 清单不再声明 READ_WRITE_DOWNLOAD_DIRECTORY、READ_LOCAL_DEVICE_NAME、DISTRIBUTED_DATASYNC：
   apps/harmonyos/entry/src/main/module.json5:14-43。
 - 发布包版本以 AppScope/app.json5 为唯一来源。
 
 检查项：
 1. 产物 pack.info 的 versionCode/versionName/bundleName 与 AppScope/app.json5 一致；
-2. 产物 module.json 声明 READ_LOCAL_DEVICE_NAME 与 FILE_ACCESS_PERSIST，
-   且不得声明 READ_WRITE_DOWNLOAD_DIRECTORY；
+2. 产物 module.json 声明 FILE_ACCESS_PERSIST，且不得声明已移除权限；
 3. 产物 deviceTypes 覆盖 phone 与 tablet；
 4. marketRelease 指向的 Profile 可读、type=release、bundle-name 一致，
-   allowed-acls 覆盖上述两项；Profile 额外 ACL 默认告警，--strict-profile 才失败。
+   allowed-acls 覆盖必需目录持久授权；Profile 额外 ACL 默认告警，--strict-profile 才失败。
 
 关于 FILE_ACCESS_PERSIST：SDK PermissionDefinitions.json 标注
 normal/system_grant；但 v0.3.3/v0.3.4 的 AGC 上传曾因发布 Profile 缺少它
@@ -46,13 +45,14 @@ SIGNING_CONFIG = "marketRelease"
 
 # module.json5 必须声明的受限权限。
 REQUIRED_DECLARED_PERMISSIONS = {
-    "ohos.permission.READ_LOCAL_DEVICE_NAME",
     "ohos.permission.FILE_ACCESS_PERSIST",
 }
 # 发布 Profile 必须覆盖的 ACL；见文件头关于 FILE_ACCESS_PERSIST 的说明。
 REQUIRED_PROFILE_ACLS = set(REQUIRED_DECLARED_PERMISSIONS)
 # build 23 起已移除，禁止加回清单。
 REMOVED_ACL = "ohos.permission.READ_WRITE_DOWNLOAD_DIRECTORY"
+REMOVED_ACLS = {REMOVED_ACL, "ohos.permission.READ_LOCAL_DEVICE_NAME"}
+FORBIDDEN_DECLARED = REMOVED_ACLS | {"ohos.permission.DISTRIBUTED_DATASYNC"}
 REQUIRED_DEVICE_TYPES = {"phone", "tablet"}
 
 
@@ -266,12 +266,9 @@ def main(argv=None):
         missing_declared = REQUIRED_DECLARED_PERMISSIONS - set(artifact["permissions"])
         if missing_declared:
             errors.append("产物 module.json 未声明必需权限：%s" % ", ".join(sorted(missing_declared)))
-        if REMOVED_ACL in artifact["permissions"]:
-            errors.append(
-                "产物仍声明已废弃权限 %s；build 23 使用 DOWNLOAD Picker 返回的授权目录，"
-                "应从 module.json5 删除该声明后重新打包，而不是向 Profile 补 ACL"
-                % REMOVED_ACL
-            )
+        forbidden = FORBIDDEN_DECLARED & set(artifact["permissions"])
+        if forbidden:
+            errors.append("产物仍声明已移除权限：%s；请重新构建" % ", ".join(sorted(forbidden)))
         missing_types = REQUIRED_DEVICE_TYPES - set(artifact["deviceTypes"])
         if missing_types:
             errors.append("产物 deviceTypes 缺少：%s" % ", ".join(sorted(missing_types)))
@@ -318,17 +315,17 @@ def main(argv=None):
                             % ", ".join(sorted(missing_profile))
                         )
                 extra_acls = profile_acls - REQUIRED_PROFILE_ACLS
-                other_extra = extra_acls - {REMOVED_ACL}
+                other_extra = extra_acls - REMOVED_ACLS
                 if other_extra:
                     message = "Profile 含额外 ACL：%s" % ", ".join(sorted(other_extra))
                     if args.strict_profile:
                         errors.append(message + "（--strict-profile）")
                     else:
                         warnings.append(message + "；通常不影响安装，--strict-profile 可视为失败")
-                if REMOVED_ACL in extra_acls:
+                if REMOVED_ACLS & extra_acls:
                     message = (
-                        "Profile 仍含已废弃 ACL %s（包已不声明）；建议在 AGC 控制台确认是否清理"
-                        % REMOVED_ACL
+                        "Profile 仍含已移除 ACL %s（包已不声明）；不改线上签名，待独立维护时清理"
+                        % ", ".join(sorted(REMOVED_ACLS & extra_acls))
                     )
                     if args.strict_profile:
                         errors.append(message + "（--strict-profile）")

@@ -203,6 +203,18 @@
     {
       "name": "ui_settings_open",
       "value": "View"
+    },
+    {
+      "name": "ui_local_device_alias",
+      "value": "Device name"
+    },
+    {
+      "name": "ui_local_device_alias_help",
+      "value": "Used to identify this device on your LAN. Leave empty to use the model. Pairing and history are unchanged."
+    },
+    {
+      "name": "ui_local_device_alias_reset",
+      "value": "Use default model"
     }
   ]
 }

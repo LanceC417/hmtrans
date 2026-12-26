@@ -39,7 +39,6 @@ import { TransferDirection, TransferListItem, TransferState } from '../models/Tr
 import { SendableSource } from '../services/ArchiveService'
 import { DiscoveryService, DiscoveryStats } from '../services/DiscoveryService'
 import { LinkWatchHandle } from '../services/TcpTransferService'
-import { DeviceIdentityService } from '../services/DeviceIdentityService'
 import { PadNetworkHost } from './PadNetworkHost'
 
 /** 24 秒 = 4 个心跳周期。5 秒心跳配 12 秒 TTL 只要连丢两个包就会掉设备，弱网下会反复闪烁。 */
@@ -66,7 +65,6 @@ interface PeerLinkWatch {
 /** 在页面之外管理接收、发现、在线状态与配对决策。 */
 export class PadNetworkController {
   private host: PadNetworkHost
-  private deviceIdentityService: DeviceIdentityService = new DeviceIdentityService()
   private recentFileAuthentications: Map<string, number> = new Map()
   private discoveryGeneration: number = 0
   private peerWatches: Map<string, PeerLinkWatch> = new Map()
@@ -149,7 +147,7 @@ export class PadNetworkController {
   async ensureReceiverAndDiscovery(): Promise<void> {
     if (this.host.localDeviceName().length === 0) {
       this.host.receiverReady = false
-      this.host.statusText = '设备名称权限未生效，发现与连接服务未启动'
+      this.host.statusText = '设备名称尚未初始化，发现与连接服务未启动'
       await this.host.transferService.stopReceive()
       await this.stopDiscovery()
       return
@@ -587,13 +585,6 @@ export class PadNetworkController {
     } catch (_err) {
       this.host.networkName = '未获取到网络名称'
       this.host.localIp = ''
-    }
-    try {
-      this.host.localDeviceDisplayName =
-        await this.deviceIdentityService.loadUserVisibleDeviceName(this.host.abilityContext())
-    } catch (err) {
-      this.host.localDeviceDisplayName = ''
-      this.host.statusText = `设备名称读取失败：${errorText(err)}`
     }
   }
 

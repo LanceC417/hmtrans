@@ -3,6 +3,8 @@ import { AppearanceCard } from './AppearanceCard';
 @ComponentV2
 export struct PadSettingsPage {
   @Param receiverEnabled: boolean = true
+  @Param deviceDisplayName: string = 'HarmonyOS'
+  @Param onEditDeviceName: () => void = () => {}
   @Param discoveryEnabled: boolean = true
   @Param backgroundProtectionEnabled: boolean = true
   @Param autoReceiveTrustedEnabled: boolean = true
@@ -45,6 +47,8 @@ export struct PadSettingsPage {
       Column() {
         this.SectionTitle($r('app.string.ui_settings_transfers'))
         Column() {
+          this.NavigationRow($r('app.string.ui_local_device_alias'), this.deviceDisplayName, this.onEditDeviceName)
+          Divider().color($r('sys.color.comp_divider'))
           this.ToggleRow($r('app.string.ui_receive_service'), $r('app.string.ui_allow_paired_devices_to_send_files_to_this_device'), this.receiverEnabled, this.onReceiverChanged)
           Divider().color($r('sys.color.comp_divider'))
           this.ToggleRow($r('app.string.ui_device_discovery'), $r('app.string.ui_fast_discovery_in_foreground_reduced_scanning_while_idle'), this.discoveryEnabled, this.onDiscoveryChanged)

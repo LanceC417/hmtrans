@@ -27,6 +27,7 @@ import {
   PairingConfirmationOverlay,
   PairingOverlay,
   PortEditorOverlay,
+  DeviceNameEditorOverlay,
   PrivacyConsentOverlay,
 } from '../components/AppOverlays'
 import { ArchiveService, SendableSource } from '../services/ArchiveService'
@@ -43,6 +44,7 @@ import { NetworkChangeService } from '../services/NetworkChangeService'
 import { NetworkDiagnosisReport, NetworkDiagnosisService } from '../services/NetworkDiagnosisService'
 import { PadDialogService, PresentPadConfirmation } from '../services/PadDialogService'
 import { DeviceIdentityService } from '../services/DeviceIdentityService'
+import { normalizeDeviceAlias } from '../common/DeviceName'
 import { TransferNotificationActionService } from '../services/TransferNotificationActionService'
 import { TransferLiveViewDirection, TransferLiveViewService } from '../services/TransferLiveViewService'
 import { CastNetworkTestState, CastSenderState } from '../services/ScreenCastSenderService'
@@ -108,6 +110,10 @@ struct Index {
   @Local networkName: string = '正在获取网络名称'
   @Local localIp: string = ''
   @Local localDeviceDisplayName: string = ''
+  @Local localDeviceAlias: string = ''
+  @Local showDeviceNameEditor: boolean = false
+  @Local draftDeviceAlias: string = ''
+  @Local savingDeviceAlias: boolean = false
   @Local receiverEnabled: boolean = true
   @Local discoveryEnabled: boolean = true
   @Local backgroundProtectionEnabled: boolean = true
@@ -444,6 +450,17 @@ struct Index {
           onApprove: () => this.finishPairingConfirmation('approved'),
         })
       }
+      if (this.showDeviceNameEditor) {
+        DeviceNameEditorOverlay({
+          alias: this.draftDeviceAlias,
+          defaultName: this.deviceIdentityService.deviceName(''),
+          saving: this.savingDeviceAlias,
+          onChange: (value: string) => { this.draftDeviceAlias = value },
+          onCancel: () => { if (!this.savingDeviceAlias) this.showDeviceNameEditor = false },
+          onReset: () => { this.draftDeviceAlias = '' },
+          onSave: () => { this.saveDeviceAlias() },
+        })
+      }
       if (this.showPortEditor) {
         PortEditorOverlay({
           udpPort: this.draftUdpPort,
@@ -597,6 +614,8 @@ struct Index {
   private SettingsPage() {
     PadSettingsPage({
       receiverEnabled: this.receiverEnabled,
+      deviceDisplayName: this.localDeviceDisplayName,
+      onEditDeviceName: () => { this.draftDeviceAlias = this.localDeviceAlias; this.showDeviceNameEditor = true },
       discoveryEnabled: this.discoveryEnabled,
       backgroundProtectionEnabled: this.backgroundProtectionEnabled,
       autoReceiveTrustedEnabled: this.autoReceiveTrustedEnabled,
@@ -927,14 +946,7 @@ struct Index {
       return false
     }
     await this.loadPreferences(context)
-    try {
-      this.localDeviceDisplayName = await this.deviceIdentityService.loadUserVisibleDeviceName(context)
-    } catch (err) {
-      this.localDeviceDisplayName = ''
-      this.statusText = `设备名称初始化失败：${errorText(err)}`
-      this.showToast('设备名称权限未生效，发现与连接服务未启动')
-      return false
-    }
+    this.localDeviceDisplayName = this.deviceIdentityService.deviceName(this.localDeviceAlias)
     await this.restoreTransferState(context)
     // 恢复出来的任务（活动态会被降级成等待重连）也要重新申请后台保活并重建进度卡片。
     this.syncBackgroundTransferState(true)
@@ -1043,6 +1055,7 @@ struct Index {
       this.targetIp = saved.host; this.portText = saved.remotePort
       this.localTcpPortText = saved.localTcpPort; this.discoveryPortText = saved.discoveryPort
       this.deviceId = saved.deviceId; this.identityFingerprint = saved.identityFingerprint
+      this.localDeviceAlias = saved.deviceAlias
       this.trustedDeviceIds = saved.trustedDeviceIds; this.trustedFingerprints = saved.trustedFingerprints
       this.trustedSharedSecrets = saved.trustedSharedSecrets
       this.trustedSecurityVersions = saved.trustedSecurityVersions
@@ -1208,6 +1221,26 @@ struct Index {
       this.statusText = `端口保存失败：${errorText(err)}`
       this.showToast('端口保存失败，请检查端口是否被占用')
     }
+  }
+
+  private async saveDeviceAlias(): Promise<void> {
+    if (this.savingDeviceAlias) return
+    this.savingDeviceAlias = true
+    try {
+      const alias = normalizeDeviceAlias(this.draftDeviceAlias)
+      await this.padPreferencesService.saveDeviceAlias(this.abilityContext(), alias)
+      this.localDeviceAlias = alias
+      this.localDeviceDisplayName = this.deviceIdentityService.deviceName(alias)
+      this.showDeviceNameEditor = false
+      // All new discovery packets, pairing and transfer metadata use the updated label.
+      // Existing sessions and stable identity remain untouched.
+      if (this.discoveryService) {
+        try { await this.discoveryService.updateDeviceName(this.localDeviceDisplayName) } catch (_) {}
+      }
+      this.showToast('设备名称已保存')
+    } catch (err) {
+      this.showToast(`名称保存失败：${errorText(err)}`)
+    } finally { this.savingDeviceAlias = false }
   }
 
   private openPortEditor(): void {
@@ -1619,7 +1652,7 @@ struct Index {
   }
 
   localDeviceName(): string {
-    return this.deviceIdentityService.deviceName(this.localDeviceDisplayName)
+    return this.localDeviceDisplayName || this.deviceIdentityService.deviceName(this.localDeviceAlias)
   }
 
   /** 对外广播用户可见的 HarmonyOS 版本，而不是 OpenHarmony 构建字符串。 */

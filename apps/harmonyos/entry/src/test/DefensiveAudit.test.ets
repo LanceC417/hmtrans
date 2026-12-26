@@ -1,3 +1,4 @@
+import { normalizeDeviceAlias, resolveDeviceDisplayName } from '../main/ets/common/DeviceName'
 import { describe, expect, it } from '@ohos/hypium'
 import { DeviceInfo, FileMeta } from '../main/ets/common/Protocol'
 import { createFileMeta, createDeviceInfo } from '../main/ets/common/Protocol'
@@ -60,6 +61,29 @@ function makeValidDeviceInfo(): DeviceInfo {
 
 export default function defensiveAuditTest(): void {
   describe('DefensiveAudit - Synthetic Regression', () => {
+    it('local_alias_defaults_to_model_and_can_reset', 0, () => {
+      expect(resolveDeviceDisplayName('', 'Pura X View', 'model-id')).assertEqual('Pura X View')
+      expect(resolveDeviceDisplayName('  工作手机  ', 'Pura X View', 'model-id')).assertEqual('工作手机')
+      expect(resolveDeviceDisplayName('', '', 'model-id')).assertEqual('model-id')
+      expect(resolveDeviceDisplayName('', '', '')).assertEqual('HarmonyOS')
+      expect(normalizeDeviceAlias('  ')).assertEqual('')
+    })
+    it('local_alias_rejects_control_and_overlength', 0, () => {
+      let rejected = 0
+      for (const value of ['a\nb', 'a\u0000b', 'a'.repeat(33)]) {
+        try { normalizeDeviceAlias(value) } catch (_) { rejected++ }
+      }
+      expect(rejected).assertEqual(3)
+      expect(resolveDeviceDisplayName('a'.repeat(33), 'Mate', '')).assertEqual('Mate')
+    })
+    it('alias_change_preserves_wire_device_identity', 0, () => {
+      const before = createDeviceInfo('Pura X View', 51888, SYN_DEVICE_ID, '192.0.2.3', 'test', 'HarmonyOS 7', 'synthetic-fingerprint')
+      const after = createDeviceInfo('工作手机', 51888, SYN_DEVICE_ID, '192.0.2.3', 'test', 'HarmonyOS 7', 'synthetic-fingerprint')
+      expect(after.deviceId).assertEqual(before.deviceId)
+      expect(after.identityFingerprint).assertEqual(before.identityFingerprint)
+      expect(after.deviceName).assertEqual('工作手机')
+    })
+
 
     // HMS-001: safeReceiveFileName 路径穿越防御
     describe('HMS-001 safeReceiveFileName', () => {

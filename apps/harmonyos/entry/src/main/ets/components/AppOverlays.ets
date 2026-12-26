@@ -670,3 +670,41 @@ export struct NetworkDiagnosisOverlay {
     return $r('sys.color.font_primary')
   }
 }
+
+
+/** Only the friendly label is edited; empty value uses the model. */
+@ComponentV2
+export struct DeviceNameEditorOverlay {
+  @Param alias: string = ''
+  @Param defaultName: string = 'HarmonyOS'
+  @Param saving: boolean = false
+  @Param onChange: (value: string) => void = (_value: string) => {}
+  @Param onCancel: () => void = () => {}
+  @Param onReset: () => void = () => {}
+  @Param onSave: () => void = () => {}
+
+  build() {
+    NativePopupHost({ content: () => { this.PopupBody() }, onBack: this.onCancel })
+  }
+
+  @Builder
+  private PopupBody() {
+    Column({ space: 16 }) {
+      Text($r('app.string.ui_local_device_alias')).fontSize(17).fontWeight(FontWeight.Medium)
+        .fontColor($r('sys.color.font_primary')).width('100%').textAlign(TextAlign.Center)
+      TextInput({ text: this.alias, placeholder: this.defaultName })
+        .maxLength(32).height(48).enabled(!this.saving)
+        .onChange(this.onChange).accessibilityText($r('app.string.ui_local_device_alias'))
+      Text($r('app.string.ui_local_device_alias_help')).fontSize(12)
+        .fontColor($r('sys.color.font_secondary')).width('100%')
+      Text($r('app.string.ui_local_device_alias_reset')).fontSize(14)
+        .fontColor($r('app.color.accent')).width('100%').textAlign(TextAlign.End)
+        .enabled(!this.saving).onClick(this.onReset)
+      Row({ space: 12 }) {
+        DialogActionButton({ title: '取消', action: this.onCancel }).layoutWeight(1)
+        dialogActionDivider()
+        DialogActionButton({ title: '保存', primary: true, action: this.onSave }).layoutWeight(1)
+      }.width('100%').enabled(!this.saving)
+    }.width('100%').padding(24)
+  }
+}

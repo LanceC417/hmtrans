@@ -15,6 +15,18 @@
     {
       "name": "brand_starting",
       "value": "正在启动 HM互传"
+    },
+    {
+      "name": "ui_local_device_alias",
+      "value": "设备名称"
+    },
+    {
+      "name": "ui_local_device_alias_help",
+      "value": "仅用于局域网设备识别。留空时使用本机型号；更改名称不会影响配对与历史。"
+    },
+    {
+      "name": "ui_local_device_alias_reset",
+      "value": "恢复默认型号"
     }
   ]
 }

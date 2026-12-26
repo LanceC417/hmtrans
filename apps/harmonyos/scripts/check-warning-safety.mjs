@@ -185,5 +185,18 @@ try {
         entries: paths.map(path => ({ path, kind:'file', size:1, sha256:'a'.repeat(64) })) }));
     }
   });
+  await check('app-local alias has model fallback without identity mutation', () => {
+    const names = load(join(root, 'common/DeviceName.ets'));
+    assert.equal(names.resolveDeviceDisplayName('', 'Pura X View', 'model'), 'Pura X View');
+    assert.equal(names.resolveDeviceDisplayName('  工作手机  ', 'Pura X View', 'model'), '工作手机');
+    assert.equal(names.resolveDeviceDisplayName('', '', ''), 'HarmonyOS');
+    assert.throws(() => names.normalizeDeviceAlias('a\nb'));
+    assert.throws(() => names.normalizeDeviceAlias('x'.repeat(33)));
+    const before = protocol.createDeviceInfo('Pura X View', 51888, 'stable-device', '192.0.2.3', 'test', 'HarmonyOS 7', 'stable-fingerprint');
+    const after = protocol.createDeviceInfo('工作手机', 51888, 'stable-device', '192.0.2.3', 'test', 'HarmonyOS 7', 'stable-fingerprint');
+    assert.equal(before.deviceId, after.deviceId);
+    assert.equal(before.identityFingerprint, after.identityFingerprint);
+    assert.notEqual(before.deviceName, after.deviceName);
+  });
   console.log('PASS host safety cases:', pass);
 } finally { fs.rmSync(tmp, { recursive: true, force: true }); }

@@ -19,6 +19,7 @@ export interface PadPreferencesSnapshot {
   discoveryPort: string
   deviceId: string
   identityFingerprint: string
+  deviceAlias: string
   trustedDeviceIds: Array<string>
   trustedFingerprints: Map<string, string>
   trustedSharedSecrets: Map<string, string>
@@ -136,6 +137,7 @@ export class PadPreferencesService {
         discoveryPort: await store.get('discoveryPort', `${DISCOVERY_PORT}`) as string,
         deviceId,
         identityFingerprint: fingerprint,
+        deviceAlias: await store.get('deviceAliasV1', '') as string,
         trustedDeviceIds: ids,
         trustedFingerprints,
         trustedSharedSecrets,
@@ -152,6 +154,15 @@ export class PadPreferencesService {
     } catch (err) {
       throw new Error(`偏好读取失败：${errorText(err)}`)
     }
+  }
+
+  /** Friendly label only; never changes the installation ID, fingerprint, or trust. */
+  async saveDeviceAlias(context: common.UIAbilityContext, alias: string): Promise<void> {
+    try {
+      const store = await preferences.getPreferences(context, NAME)
+      await store.put('deviceAliasV1', alias)
+      await store.flush()
+    } catch (err) { throw new Error(errorText(err)) }
   }
 
   /** 记住用户授权过的接收目录 URI；授权本身由 fileshare 持久化，这里只存地址。 */

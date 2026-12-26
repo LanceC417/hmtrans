@@ -92,7 +92,7 @@ export class DiscoveryService {
         // 普通广播只负责“发现”；只有双方仍互相信任时才回送带确认 ID 的单播心跳。
         // 这样解除配对通知偶发失败时，对端也会在 TTL 内从“已连接”降为未配对设备。
         if (this.shouldAcknowledge(device)) {
-          this.sendDirectedBeaconIfNeeded(udp, deviceName, transferPort, localIp, networkName, systemVersion,
+          this.sendDirectedBeaconIfNeeded(udp, this.beaconDeviceName, transferPort, localIp, networkName, systemVersion,
             screenCastPort, device.deviceId, device.ip)
         }
       } catch (_) {
@@ -126,7 +126,7 @@ export class DiscoveryService {
 
     const sendBeacon = async () => {
       const info = createDeviceInfo(
-        deviceName, transferPort, this.deviceId, localIp, networkName, systemVersion, this.identityFingerprint,
+        this.beaconDeviceName, transferPort, this.deviceId, localIp, networkName, systemVersion, this.identityFingerprint,
         undefined, screenCastPort, '0.3.0', ['send-h264'], ['tree-v1', LINK_WATCH_CAPABILITY]
       )
       for (let index = 0; index < beaconTargets.length; index++) {
@@ -165,6 +165,12 @@ export class DiscoveryService {
       await udp.close().catch(() => {
       })
     }
+  }
+
+  /** Update display label without tearing down active discovery, link watches or transfers. */
+  async updateDeviceName(name: string): Promise<void> {
+    this.beaconDeviceName = name
+    await this.announce()
   }
 
   /** 回到前台或解除配对时，立即发一次普通发现，不等待周期定时器。 */
