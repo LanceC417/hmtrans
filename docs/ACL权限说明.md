@@ -1,4 +1,4 @@
-# HM互传 HarmonyOS 权限与发布检查（v0.4.1 Build 28）
+# HM互传 HarmonyOS 权限与发布检查（v0.4.1 Build 29）
 
 ## 当前清单与用途
 
@@ -19,7 +19,7 @@
 python3 apps/harmonyos/scripts/check-release-acl.py --artifact apps/harmonyos/build/outputs/default/harmonyos-default-signed.app
 ```
 
-- 版本以 AppScope/app.json5 为准：com.HMTrans.app v0.4.1 Build 28，手机、平板。
+- 版本以 AppScope/app.json5 为准：com.HMTrans.app v0.4.1 Build 29（默认应用名称 HM互传，英文 HMTrans），手机、平板。
 - 发布脚本禁止已废弃的 READ_WRITE_DOWNLOAD_DIRECTORY、READ_LOCAL_DEVICE_NAME 和 DISTRIBUTED_DATASYNC 出现在最终包中，并核对 FILE_ACCESS_PERSIST。
 - 通过 DevEco「上传产品 → AppGallery Connect（测试并发布）」使用原云管理证书重签；实际重签证书链及 appIdentifier 必须与线上包核对。不要切换到不同的本地签名或撤销旧 ACL/证书。
 - 先上传，选中新包，核验市场权限表、更新说明与审核备注；用户最终自行提交审核。

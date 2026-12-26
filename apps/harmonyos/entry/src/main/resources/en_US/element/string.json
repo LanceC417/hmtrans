@@ -165,6 +165,10 @@
       "value": "HMTrans"
     },
     {
+      "name": "EntryAbility_label",
+      "value": "HMTrans"
+    },
+    {
       "name": "ui_receive_not_ready",
       "value": "Not ready · Tap Check"
     },
