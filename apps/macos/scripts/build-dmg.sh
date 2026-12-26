@@ -30,12 +30,6 @@ cleanup() {
 
 trap cleanup EXIT
 
-detach_existing_volumes() {
-  local volume_path
-  while IFS= read -r volume_path; do
-    diskutil eject "$volume_path" >/dev/null 2>&1 || true
-  done < <(find /Volumes -maxdepth 1 -type d -name "$VOLUME_NAME*" 2>/dev/null)
-}
 
 build_volume_icon() {
   local iconset_dir="$ICON_WORK_DIR/VolumeIcon.iconset"
@@ -122,7 +116,6 @@ apply_volume_icon() {
   fi
 }
 
-detach_existing_volumes
 bash "$SCRIPT_DIR/build-app.sh" >/dev/null
 build_volume_icon
 

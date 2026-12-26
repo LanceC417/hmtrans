@@ -273,3 +273,68 @@ func pairingSecurityBinding() throws {
     // 无正确密钥时 verify 应失败（合成数据，未真实签名，但验证路径应为 false 而非崩溃）
     #expect(!verifyFileMetaAuthentication(meta, sharedSecret: wrongSecret))
 }
+
+@Test("不可信时间戳的 Int64 极值，不溢出且拒绝")
+func rejectExtremeTimestamp() {
+    #expect(!hmTransTimestampIsFresh(Int64.min, now: 1, allowedSkew: 300_000))
+    #expect(!hmTransTimestampIsFresh(Int64.max, now: -1, allowedSkew: 300_000))
+    #expect(!hmTransTimestampIsFresh(0, now: 1, allowedSkew: -1))
+    #expect(hmTransTimestampIsFresh(900, now: 1000, allowedSkew: 100))
+    #expect(!hmTransTimestampIsFresh(899, now: 1000, allowedSkew: 100))
+}
+
+@Test("清单大小在累加前拒绝越界")
+func rejectOversizeManifestBeforeAdd() {
+    let hash = String(repeating: "a", count: 64)
+    let entries = [
+        TreeEntry(path: "small", kind: "file", size: 1, sha256: hash),
+        TreeEntry(path: "huge", kind: "file", size: Int64.max, sha256: hash)
+    ]
+    #expect(throws: Error.self) {
+        try validateTreeManifest(TreeManifest(transferId: "bounded", rootName: "root", entries: entries))
+    }
+}
+
+@Test("接收决定必须证明配对身份，并绑定此次传输与偏移")
+func receiveDecisionAuthentication() throws {
+    let key = String(repeating: "ab", count: 32)
+    let raw = FileMeta(transferId: "proof", fileName: "file", fileSize: 123,
+                       sha256: String(repeating: "a", count: 64), totalChunks: 1)
+    let meta = try authenticatedFileMeta(raw, sharedSecret: key)
+    let verified = try authenticatedReceiveDecision(meta: meta, resumeOffset: 5, sharedSecret: key)
+    try verifyReceiveDecision(verified, meta: meta, sharedSecret: key)
+    let forged = ReceiveDecision(accepted: true, reason: nil, resumeOffset: 5)
+    #expect(throws: Error.self) { try verifyReceiveDecision(forged, meta: meta, sharedSecret: key) }
+    let changed = ReceiveDecision(accepted: true, reason: nil, resumeOffset: 6, receiverProof: verified.receiverProof)
+    #expect(throws: Error.self) { try verifyReceiveDecision(changed, meta: meta, sharedSecret: key) }
+    let replay = try authenticatedFileMeta(raw, sharedSecret: key)
+    #expect(throws: Error.self) { try verifyReceiveDecision(verified, meta: replay, sharedSecret: key) }
+    #expect(throws: Error.self) { try verifyReceiveDecision(verified, meta: meta, sharedSecret: String(repeating: "cd", count: 32)) }
+}
+
+
+@Test("目录清单拒绝大小写、Unicode 等价路径与文件父节点冲突")
+func rejectTreeAliasesAndFileParents() {
+    let digest = String(repeating: "a", count: 64)
+    for paths in [["Doc", "doc"], ["é", "e\u{301}"], ["file", "file/child"], ["A/x", "a/y"]] {
+        let entries = paths.map { TreeEntry(path: $0, kind: "file", size: 1, sha256: digest) }
+        #expect(throws: Error.self) {
+            try validateTreeManifest(TreeManifest(transferId: "conflict", rootName: "root", entries: entries))
+        }
+    }
+}
+
+
+@Test("接收文件发布前设置 quarantine 并保留已有隔离属性")
+func receivedQuarantine() throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let file = directory.appendingPathComponent("example.txt")
+    try Data("demo".utf8).write(to: file)
+    try applyReceivedQuarantine(directory)
+    let count = getxattr(file.path, "com.apple.quarantine", nil, 0, 0, XATTR_NOFOLLOW)
+    #expect(count > 0)
+    try applyReceivedQuarantine(file)
+    #expect(getxattr(file.path, "com.apple.quarantine", nil, 0, 0, XATTR_NOFOLLOW) == count)
+}

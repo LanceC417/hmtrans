@@ -3,7 +3,7 @@ import SwiftUI
 
 /// 自有隐私门；用户同意前不启动发现、接收器或状态栏入口。
 struct PrivacyGateView: View {
-    private static let privacyVersion = "2026-07-16"
+    static let privacyVersion = "2026-07-16"
     let model: TransferViewModel
     @AppStorage("privacyAcceptedVersion") private var acceptedVersion = ""
 

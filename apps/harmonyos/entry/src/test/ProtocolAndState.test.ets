@@ -455,7 +455,7 @@ export default function protocolAndStateTest(): void {
     it('normalizes pairing code and keeps identity fields', 0, () => {
       const request = createPairingRequest(
         'pad-id', 'MatePad', 'HarmonyOS', '6.1.0', '192.168.1.10', 51888, 'fingerprint',
-        'mac-id', 'mac-fingerprint', 'request-1', 'public-key', 1,
+        'mac-id', 'mac-fingerprint', 'request-1', 'public-key', 2,
       )
       expect(request.requesterFingerprint).assertEqual('fingerprint')
       expect(request.targetDeviceId).assertEqual('mac-id')
@@ -740,14 +740,14 @@ export default function protocolAndStateTest(): void {
       await controller.startDiscovery()
 
       const first = createDeviceInfo('Mac', 51888, 'mac-id', '192.0.2.10', 'macOS', '26', 'mac-fingerprint')
-      first.transferCapabilities = ['link-watch-v1']
+      first.transferCapabilities = ['link-watch-v2']
       first.acknowledgedDeviceId = 'pad-id'
       discovery.emit(first)
       expect(transport.candidates.join(',')).assertEqual('192.0.2.10:51888')
       expect(controller.isBidirectionallyAlive('mac-id')).assertFalse()
 
       const fresh = createDeviceInfo('Mac', 51889, 'mac-id', '192.0.2.25', 'macOS', '26', 'mac-fingerprint')
-      fresh.transferCapabilities = ['link-watch-v1']
+      fresh.transferCapabilities = ['link-watch-v2']
       discovery.emit(fresh)
       discovery.emit(fresh)
       expect(transport.cancelled).assertEqual(1)
@@ -1127,23 +1127,22 @@ export default function protocolAndStateTest(): void {
 
     it('orders watch authentication fields and rejects stale or misdirected acknowledgements', 0, () => {
       const secret = '22'.repeat(32)
-      const now = 1700000000000
       const request: LinkWatchFrame = {
         type: 'link_watch', requesterDeviceId: 'fixture-mac', targetDeviceId: 'fixture-pad',
-        requestId: '00000000-0000-4000-8000-000000000001', issuedAt: now,
+        requestId: '00000000-0000-4000-8000-000000000001', issuedAt: 1, connectionNonce: 'fixture-nonce',
         signature: '2f334a8d4912fdb0628e37e2ed243e4d4651082adac35826885431b4c5b1b599',
       }
       const ack: LinkWatchFrame = {
         type: 'link_watch_ack', requesterDeviceId: request.requesterDeviceId, targetDeviceId: 'different-pad',
-        requestId: request.requestId, issuedAt: now,
+        requestId: request.requestId, issuedAt: 1, connectionNonce: 'fixture-nonce',
         signature: 'a014f31d5dfe6770c890f3babfb581756c22836af3d107919ba3ef6008a02bee',
       }
       // The host TextEncoder mock reports zero bytes. Real UTF-8 lengths and the HMAC
       // are exercised by the native interoperability fixture.
       expect(linkWatchAuthenticationText(request).replace(/(^|\|)\d+:/g, '$1')).assertEqual(
-        'link_watch|fixture-mac|fixture-pad|00000000-0000-4000-8000-000000000001|1700000000000')
-      expect(verifyLinkWatchFrame(request, secret, now + 16000)).assertFalse()
-      expect(verifyLinkWatchFrame(request, 'invalid-secret', now)).assertFalse()
+        'link_watch|fixture-mac|fixture-pad|00000000-0000-4000-8000-000000000001|1|fixture-nonce')
+      expect(verifyLinkWatchFrame(request, secret)).assertFalse()
+      expect(verifyLinkWatchFrame(request, 'invalid-secret')).assertFalse()
       expect(matchesLinkWatchAck(request, request, secret)).assertFalse()
       expect(matchesLinkWatchAck(ack, request, secret)).assertFalse()
     })

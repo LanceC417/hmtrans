@@ -29,6 +29,8 @@ entry/src/main/resources/dark/       深色资源
 
 ## 构建
 
+需安装 Rust/Cargo 与目标工具链：`rustup target add aarch64-unknown-linux-ohos x86_64-unknown-linux-ohos`。CMake 使用锁定依赖构建共享 SPAKE2 核心。配对密钥仅保存于系统资产存储；安全协议 v2 须两端同时升级并重新配对。
+
 首次克隆后，先复制本地构建配置：
 
 ```sh

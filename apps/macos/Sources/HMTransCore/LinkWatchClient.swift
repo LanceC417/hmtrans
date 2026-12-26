@@ -12,6 +12,8 @@ public final class LinkWatchClient: @unchecked Sendable {
     private var timer: DispatchSourceTimer?
     private var inbox = Data()
     private var pending: LinkWatchFrame?
+    private var connectionNonce: String?
+    private var sequence: Int64 = 0
     private var waitingSince = DispatchTime.now()
     private var ended = false
     private var ready = false
@@ -68,9 +70,12 @@ public final class LinkWatchClient: @unchecked Sendable {
 
     private func sendHeartbeat() {
         do {
-            let frame = try LinkWatchFrame(type: "link_watch", requesterDeviceId: requester, targetDeviceId: target,
-                requestId: UUID().uuidString.lowercased(), issuedAt: Int64(Date().timeIntervalSince1970 * 1_000),
-                sharedSecret: secret)
+            let isOpen = connectionNonce == nil
+            if !isOpen { sequence += 1 }
+            let frame = try LinkWatchFrame(type: isOpen ? "link_watch_open" : "link_watch",
+                requesterDeviceId: requester, targetDeviceId: target,
+                requestId: UUID().uuidString.lowercased(), issuedAt: sequence,
+                connectionNonce: connectionNonce ?? "open", sharedSecret: secret)
             var data = try JSONEncoder().encode(frame)
             data.append(0x0A)
             pending = frame
@@ -90,13 +95,23 @@ public final class LinkWatchClient: @unchecked Sendable {
                 let bytes = Data(self.inbox[..<newline])
                 self.inbox.removeSubrange(..<self.inbox.index(after: newline))
                 guard let ack = try? JSONDecoder().decode(LinkWatchFrame.self, from: bytes),
-                      let pending = self.pending, ack.type == "link_watch_ack",
+                      let pending = self.pending,
                       ack.requestId == pending.requestId, ack.requesterDeviceId == self.requester,
                       ack.targetDeviceId == self.target, ack.issuedAt == pending.issuedAt,
                       ack.isAuthentic(using: self.secret)
                 else { self.finish(notify: true); return }
                 self.pending = nil
-                self.onState(true)
+                if pending.type == "link_watch_open" {
+                    guard ack.type == "link_watch_challenge", ack.connectionNonce != "open",
+                          self.connectionNonce == nil else { self.finish(notify: true); return }
+                    self.connectionNonce = ack.connectionNonce
+                    self.sendHeartbeat()
+                } else {
+                    guard ack.type == "link_watch_ack", ack.connectionNonce == self.connectionNonce else {
+                        self.finish(notify: true); return
+                    }
+                    self.onState(true)
+                }
             }
             if complete || error != nil { self.finish(notify: true) }
             else { self.receive() }

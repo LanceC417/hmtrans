@@ -41,7 +41,7 @@ const cryptoFramework = {
   }; },
 };
 const util = { TextEncoder: class { encodeInto(s) { return new TextEncoder().encode(s); } },
-  TextDecoder: { create: () => ({ decodeToString: data => new TextDecoder().decode(data) }) },
+  TextDecoder: { create: (_encoding, opts) => { const decoder = new TextDecoder('utf-8', opts); return { decodeToString: (data, options) => decoder.decode(data, options) }; } },
   Base64Helper: class { encodeToStringSync(s) { return Buffer.from(s).toString('base64'); }
     decodeSync(s) { return new Uint8Array(Buffer.from(s, 'base64')); } },
   generateRandomUUID: () => crypto.randomUUID() };
@@ -65,6 +65,7 @@ function load(file) {
   const code = ts.transpileModule(fs.readFileSync(file, 'utf8').replace(/^@Concurrent\s*$/gm, ''),
     { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
   const localRequire = name => {
+    if (name === 'libhmtrans_pairing.so') return { default: { pairingStart() { throw new Error('native PAKE requires device runtime'); } } };
     if (name === '@kit.CryptoArchitectureKit') return { cryptoFramework };
     if (name === '@kit.ArkTS') return { util, taskpool: {} };
     if (name === '@kit.CoreFileKit') return { fileIo };
@@ -84,17 +85,11 @@ try {
   const t = load(join(root, 'services/TreeProtocol.ets'));
   const r = load(join(root, 'services/ReceiveResumeVerifier.ets'));
   const secret = 'ab'.repeat(32);
-  await check('X25519 pairing, proof and matching HKDF master secret', () => {
+  await check('native PAKE fails closed when device bridge is unavailable', () => {
     const options = { code: '123456', requesterDeviceId: 'phone', requesterName: 'Phone', requesterPlatform: 'HarmonyOS',
       requesterSystemVersion: '7.0', requesterIP: '192.0.2.1', requesterPort: 51888, requesterFingerprint: 'p',
       targetDeviceId: 'mac', targetFingerprint: 'm' };
-    const a = new p.PairingInitiatorSession(options);
-    const b = new p.PairingResponderSession(a.request, '123456');
-    const answer = a.answer(b.challenge);
-    assert.equal(answer.sharedSecret, b.sharedSecret); assert.equal(answer.sharedSecret.length, 64);
-    assert.equal(b.accepts(answer.confirmation), true);
-    assert.equal(b.accepts({ ...answer.confirmation, proof: '00'.repeat(32) }), false);
-    assert.throws(() => a.answer({ ...b.challenge, proof: '00'.repeat(32) }));
+    assert.throws(() => new p.PairingInitiatorSession(options), /native PAKE requires device runtime/);
   });
   await check('missing key and KDF capabilities fail before crypto call', () => {
     denied.add(cap('Kdf')); const before = cryptoCalls;
@@ -117,6 +112,11 @@ try {
       'mac', 'Mac', 'macOS', 'transfer-1', 'file', 'report.pdf', 123, 1, 'mac-fingerprint'), secret);
     assert.equal(p.verifyFileMetaAuthentication(signed, secret), true);
     assert.equal(p.verifyFileMetaAuthentication({ ...signed, senderName: 'changed' }, secret), false);
+    assert.equal(p.verifyFileMetaAuthentication({ ...signed, treeVersion: 2 }, secret), false);
+    const decision = p.authenticatedReceiveDecision(signed, 5, secret);
+    p.verifyReceiveDecision(decision, signed, secret);
+    assert.throws(() => p.verifyReceiveDecision({...decision, resumeOffset: 6}, signed, secret));
+    assert.throws(() => p.verifyReceiveDecision(protocol.createReceiveDecision(true, undefined, 5), signed, secret));
     const digest = '1'.repeat(64);
     const trailer = p.authenticateTreeEntry(secret, 'transfer-v2', 7, 'photos/a.jpg', 8, digest);
     assert.equal(p.verifyTreeEntryAuthentication(trailer, 'transfer-v2', 'photos/a.jpg', 8, secret), true);
@@ -171,6 +171,19 @@ try {
       assert.equal(JSON.parse(actual[0]).type, 'receive_decision');
       assert.equal(JSON.parse(actual[1]).type, 'transfer_success');
     } finally { clearTimeout(timer); }
+  });
+  await check('split UTF-8 does not corrupt a Chinese control frame', async () => {
+    const { ControlLineInbox } = load(join(root, 'services/ControlLineInbox.ets'));
+    const data = new TextEncoder().encode('{"reason":"接收完成"}\n');
+    const inbox = new ControlLineInbox();
+    for (const byte of data) inbox.append(Uint8Array.of(byte).buffer);
+    assert.equal(JSON.parse(await inbox.nextLine()).reason, '接收完成');
+  });
+  await check('directory collisions rejected before writing', () => {
+    for (const paths of [['Doc','doc'], ['é','e\u0301'], ['file','file/child']]) {
+      assert.throws(() => t.validateTreeManifest({type:'tree_manifest', app:'HMTrans', rootName:'root',
+        entries: paths.map(path => ({ path, kind:'file', size:1, sha256:'a'.repeat(64) })) }));
+    }
   });
   console.log('PASS host safety cases:', pass);
 } finally { fs.rmSync(tmp, { recursive: true, force: true }); }

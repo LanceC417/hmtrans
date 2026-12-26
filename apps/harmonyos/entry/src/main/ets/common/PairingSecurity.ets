@@ -1,11 +1,18 @@
+import pairing from 'libhmtrans_pairing.so'
 import { cryptoFramework } from '@kit.CryptoArchitectureKit'
 import { util } from '@kit.ArkTS'
 import { stringToArrayBuffer, toHex } from './Bytes'
 import {
   FileMeta,
+  ReceiveDecision,
+  createReceiveDecision,
+  receiveDecisionAuthenticationText,
   PairingChallenge,
   PairingConfirmation,
   PairingRequest,
+  PairingResponse,
+  pairingContext,
+  pairingTranscript,
   TreeEntryResult,
   UnpairRequest,
   LinkWatchFrame,
@@ -16,7 +23,7 @@ import {
   unpairAuthenticationText,
 } from './Protocol'
 
-export const HMTRANS_SECURITY_VERSION: number = 1
+export const HMTRANS_SECURITY_VERSION: number = 2
 
 export interface PairingInitiatorOptions {
   requesterDeviceId: string
@@ -36,57 +43,51 @@ export interface PairingInitiatorAnswer {
   sharedSecret: string
 }
 
-/** 长期主密钥只由本次 X25519 结果派生，不会作为 JSON 字段在局域网中传输。 */
+/** One-shot SPAKE2 状态通过原生桥接共享，不在 ArkTS 重新实现密码学。 */
 export class PairingInitiatorSession {
   readonly request: PairingRequest
-  private keyPair: cryptoFramework.KeyPair
-  private code: string
+  private handle: number = 0
 
   constructor(options: PairingInitiatorOptions) {
     const code = options.code.replace(/\D/g, '')
     if (code.length !== 6) throw new Error('请输入六位配对码')
-    this.code = code
-    if (!canIUse('SystemCapability.Security.CryptoFramework.Key.AsymKey') || !canIUse('SystemCapability.Security.CryptoFramework.Key')) {
-      throw new Error('当前设备不支持安全配对密钥生成')
-    }
-    // @SuppressWarnings syscap
-    this.keyPair = cryptoFramework.createAsyKeyGenerator('X25519').generateKeyPairSync()
-    // @SuppressWarnings syscap
-    const publicKey = base64Encode(this.keyPair.pubKey.getEncoded().data)
-    this.request = createPairingRequest(
-      options.requesterDeviceId,
-      options.requesterName,
-      options.requesterPlatform,
-      options.requesterSystemVersion,
-      options.requesterIP,
-      options.requesterPort,
-      options.requesterFingerprint,
-      options.targetDeviceId,
-      options.targetFingerprint,
-      util.generateRandomUUID(false).toLowerCase(),
-      publicKey,
-      HMTRANS_SECURITY_VERSION,
-    )
+    const initial = createPairingRequest(options.requesterDeviceId, options.requesterName,
+      options.requesterPlatform, options.requesterSystemVersion, options.requesterIP, options.requesterPort,
+      options.requesterFingerprint, options.targetDeviceId, options.targetFingerprint,
+      util.generateRandomUUID(false).toLowerCase(), '', HMTRANS_SECURITY_VERSION)
+    const state = pairing.pairingStart(0, stringToArrayBuffer(code), stringToArrayBuffer(pairingContext(initial)))
+    this.handle = state.handle
+    initial.requesterPublicKey = base64Encode(new Uint8Array(state.message))
+    this.request = initial
+  }
+
+  abort(): void {
+    if (this.handle !== 0) pairing.pairingAbort(this.handle)
+    this.handle = 0
   }
 
   answer(challenge: PairingChallenge): PairingInitiatorAnswer {
     if (!challenge.accepted || challenge.requestId !== this.request.requestId ||
       challenge.securityVersion !== HMTRANS_SECURITY_VERSION) {
-      throw new Error(challenge.reason ?? '配对握手被拒绝')
+      throw new Error(challenge.reason ?? '安全配对要求两端更新')
     }
-    const shared = x25519Secret(this.keyPair, challenge.responderPublicKey)
-    const transcript = pairingTranscript(this.request, challenge.responderPublicKey)
-    const authKey = pairingAuthenticationKey(shared, this.code, transcript)
-    const expected = hmacHex(authKey, `responder|${transcript}`)
-    if (!secureHexEquals(challenge.proof, expected)) throw new Error('配对码错误或握手身份不匹配')
-    return {
-      confirmation: {
-        type: 'pairing_confirmation',
-        requestId: this.request.requestId,
-        proof: hmacHex(authKey, `requester|${transcript}`),
-      },
-      sharedSecret: pairingMasterSecret(shared, authKey, transcript),
-    }
+    if (challenge.expiresAt !== undefined && Date.now() > challenge.expiresAt) throw new Error('配对挑战已过期')
+    const peer = base64Decode(challenge.responderPublicKey)
+    if (peer.length !== 33 || this.handle === 0) throw new Error('安全配对消息无效')
+    const handle = this.handle
+    this.handle = 0
+    const shared = new Uint8Array(pairing.pairingFinish(handle, peer.buffer.slice(peer.byteOffset, peer.byteOffset + peer.byteLength)))
+    try {
+      const transcript = pairingTranscript(this.request, challenge.responderPublicKey)
+      const authKey = pairingAuthenticationKey(shared, transcript)
+      const expected = hmacHex(authKey, `responder|${transcript}`)
+      if (!secureHexEquals(challenge.proof, expected)) throw new Error('配对码错误或握手身份不匹配')
+      return {
+        confirmation: { type: 'pairing_confirmation', requestId: this.request.requestId,
+          proof: hmacHex(authKey, `requester|${transcript}`) },
+        sharedSecret: pairingMasterSecret(shared, transcript),
+      }
+    } finally { shared.fill(0) }
   }
 }
 
@@ -97,35 +98,42 @@ export class PairingResponderSession {
 
   constructor(request: PairingRequest, codeValue: string) {
     const code = codeValue.replace(/\D/g, '')
-    if (code.length !== 6 || request.securityVersion !== HMTRANS_SECURITY_VERSION) {
-      throw new Error('无效安全配对请求')
-    }
-    if (!canIUse('SystemCapability.Security.CryptoFramework.Key.AsymKey') || !canIUse('SystemCapability.Security.CryptoFramework.Key')) {
-      throw new Error('当前设备不支持安全配对密钥生成')
-    }
-    // @SuppressWarnings syscap
-    const keyPair = cryptoFramework.createAsyKeyGenerator('X25519').generateKeyPairSync()
-    // @SuppressWarnings syscap
-    const responderPublicKey = base64Encode(keyPair.pubKey.getEncoded().data)
-    const shared = x25519Secret(keyPair, request.requesterPublicKey)
-    const transcript = pairingTranscript(request, responderPublicKey)
-    const authKey = pairingAuthenticationKey(shared, code, transcript)
-    this.challenge = {
-      type: 'pairing_challenge',
-      accepted: true,
-      requestId: request.requestId,
-      responderPublicKey,
-      proof: hmacHex(authKey, `responder|${transcript}`),
-      securityVersion: HMTRANS_SECURITY_VERSION,
-      reason: null,
-    }
-    this.expectedProof = hmacHex(authKey, `requester|${transcript}`)
-    this.sharedSecret = pairingMasterSecret(shared, authKey, transcript)
+    if (code.length !== 6 || request.securityVersion !== HMTRANS_SECURITY_VERSION) throw new Error('无效安全配对请求')
+    const peer = base64Decode(request.requesterPublicKey)
+    if (peer.length !== 33) throw new Error('无效安全配对消息')
+    const state = pairing.pairingStart(1, stringToArrayBuffer(code), stringToArrayBuffer(pairingContext(request)))
+    const message = base64Encode(new Uint8Array(state.message))
+    const shared = new Uint8Array(pairing.pairingFinish(state.handle,
+      peer.buffer.slice(peer.byteOffset, peer.byteOffset + peer.byteLength)))
+    try {
+      const transcript = pairingTranscript(request, message)
+      const authKey = pairingAuthenticationKey(shared, transcript)
+      const issuedAt = Date.now()
+      this.challenge = {
+        type: 'pairing_challenge', accepted: true, requestId: request.requestId,
+        responderPublicKey: message, proof: hmacHex(authKey, `responder|${transcript}`),
+        securityVersion: HMTRANS_SECURITY_VERSION, reason: null, issuedAt, expiresAt: issuedAt + 120000,
+      }
+      this.expectedProof = hmacHex(authKey, `requester|${transcript}`)
+      this.sharedSecret = pairingMasterSecret(shared, transcript)
+    } finally { shared.fill(0) }
   }
 
   accepts(confirmation: PairingConfirmation): boolean {
-    return confirmation.requestId === this.challenge.requestId &&
-      secureHexEquals(confirmation.proof, this.expectedProof)
+    return confirmation.type === 'pairing_confirmation' && confirmation.requestId === this.challenge.requestId &&
+      Date.now() <= (this.challenge.expiresAt ?? 0) && secureHexEquals(confirmation.proof, this.expectedProof)
+  }
+}
+
+export function pairingResponseProof(sharedSecret: string, requestId: string): string {
+  return authenticationCode(sharedSecret, 'pairing-final-v2', requestId)
+}
+
+export function verifyPairingResponse(response: PairingResponse, requestId: string, sharedSecret: string): void {
+  if (!response.accepted) return
+  if (response.securityVersion !== HMTRANS_SECURITY_VERSION || response.requestId !== requestId ||
+    !response.proof || !secureHexEquals(response.proof, pairingResponseProof(sharedSecret, requestId))) {
+    throw new Error('配对最终确认无效')
   }
 }
 
@@ -148,6 +156,26 @@ export function secureHexEquals(lhs: string, rhs: string): boolean {
   let difference = 0
   for (let index = 0; index < left.length; index++) difference |= left[index] ^ right[index]
   return difference === 0
+}
+
+export function authenticatedReceiveDecision(meta: FileMeta, resumeOffset: number,
+  sharedSecret?: string): ReceiveDecision {
+  const decision = createReceiveDecision(true, undefined, resumeOffset)
+  if (sharedSecret === undefined || meta.authenticationVersion === undefined) return decision
+  if (!verifyFileMetaAuthentication(meta, sharedSecret)) throw new Error('文件元数据认证失败')
+  const proof = authenticationCode(sharedSecret, 'receive-decision-auth-v1',
+    receiveDecisionAuthenticationText(decision, meta))
+  return createReceiveDecision(true, undefined, resumeOffset, proof)
+}
+
+export function verifyReceiveDecision(decision: ReceiveDecision, meta: FileMeta, sharedSecret?: string): void {
+  if (decision.type !== 'receive_decision') throw new Error('接收方响应类型非法')
+  if (!decision.accepted || sharedSecret === undefined) return
+  const expected = authenticationCode(sharedSecret, 'receive-decision-auth-v1',
+    receiveDecisionAuthenticationText(decision, meta))
+  if (!decision.receiverProof || !secureHexEquals(decision.receiverProof, expected)) {
+    throw new Error('接收方身份验证失败，请将两端 HM互传更新到安全版本')
+  }
 }
 
 export function authenticateFileMeta(meta: FileMeta, secretHex: string): FileMeta {
@@ -216,36 +244,40 @@ export function verifyUnpairRequest(request: UnpairRequest, secretHex: string,
   return secureHexEquals(request.signature, expected)
 }
 
-export function signLinkWatchFrame(type: 'link_watch' | 'link_watch_ack', requesterDeviceId: string,
-  targetDeviceId: string, requestId: string, issuedAt: number, secretHex: string): LinkWatchFrame {
-  const frame: LinkWatchFrame = { type, requesterDeviceId, targetDeviceId, requestId, issuedAt, signature: '' }
-  frame.signature = authenticationCode(secretHex, 'link-watch-v1', linkWatchAuthenticationText(frame))
+export function signLinkWatchFrame(type: 'link_watch_open' | 'link_watch_challenge' | 'link_watch' | 'link_watch_ack',
+  requesterDeviceId: string, targetDeviceId: string, requestId: string, issuedAt: number,
+  secretHex: string, connectionNonce: string): LinkWatchFrame {
+  const frame: LinkWatchFrame = { type, requesterDeviceId, targetDeviceId, requestId, issuedAt, connectionNonce, signature: '' }
+  frame.signature = authenticationCode(secretHex, 'link-watch-v2', linkWatchAuthenticationText(frame))
   return frame
 }
 
 export function createLinkWatchFrame(requesterDeviceId: string, targetDeviceId: string,
-  secretHex: string): LinkWatchFrame {
-  return signLinkWatchFrame('link_watch', requesterDeviceId, targetDeviceId,
-    util.generateRandomUUID(false).toLowerCase(), Date.now(), secretHex)
+  secretHex: string, connectionNonce: string = 'open', sequence: number = 0): LinkWatchFrame {
+  return signLinkWatchFrame(connectionNonce === 'open' ? 'link_watch_open' : 'link_watch',
+    requesterDeviceId, targetDeviceId, util.generateRandomUUID(false).toLowerCase(), sequence, secretHex, connectionNonce)
 }
 
-export function verifyLinkWatchFrame(frame: LinkWatchFrame, secretHex: string, now: number = Date.now()): boolean {
-  if (!frame || (frame.type !== 'link_watch' && frame.type !== 'link_watch_ack') ||
+export function verifyLinkWatchFrame(frame: LinkWatchFrame, secretHex: string): boolean {
+  if (!frame || ['link_watch_open', 'link_watch_challenge', 'link_watch', 'link_watch_ack'].indexOf(frame.type) < 0 ||
     typeof frame.requesterDeviceId !== 'string' || frame.requesterDeviceId.length === 0 ||
     frame.requesterDeviceId.length > 128 || typeof frame.targetDeviceId !== 'string' ||
     frame.targetDeviceId.length === 0 || frame.targetDeviceId.length > 128 ||
-    typeof frame.requestId !== 'string' || frame.requestId.length === 0 || frame.requestId.length > 128 ||
+    typeof frame.requestId !== 'string' || frame.requestId.length === 0 || frame.requestId.length > 80 ||
+    typeof frame.connectionNonce !== 'string' || !frame.connectionNonce.length || frame.connectionNonce.length > 80 ||
     typeof frame.signature !== 'string' || !/^[0-9a-f]{64}$/.test(frame.signature) ||
     !/^[0-9a-f]{64}$/.test(secretHex) ||
-    !Number.isSafeInteger(frame.issuedAt) || Math.abs(now - frame.issuedAt) > 15000) return false
-  return secureHexEquals(frame.signature, authenticationCode(secretHex, 'link-watch-v1',
-    linkWatchAuthenticationText(frame)))
+    !Number.isSafeInteger(frame.issuedAt) || frame.issuedAt < 0) return false
+  try {
+    return secureHexEquals(frame.signature, authenticationCode(secretHex, 'link-watch-v2', linkWatchAuthenticationText(frame)))
+  } catch (_) { return false }
 }
 
 export function matchesLinkWatchAck(ack: LinkWatchFrame, request: LinkWatchFrame, secretHex: string): boolean {
   return !!ack && ack.type === 'link_watch_ack' && ack.requestId === request.requestId &&
     ack.issuedAt === request.issuedAt && ack.requesterDeviceId === request.requesterDeviceId &&
-    ack.targetDeviceId === request.targetDeviceId && verifyLinkWatchFrame(ack, secretHex, request.issuedAt)
+    ack.targetDeviceId === request.targetDeviceId && ack.connectionNonce === request.connectionNonce &&
+    verifyLinkWatchFrame(ack, secretHex)
 }
 
 function copyFileMeta(meta: FileMeta, authenticationVersion: number, authenticationId: string,
@@ -269,33 +301,12 @@ function copyFileMeta(meta: FileMeta, authenticationVersion: number, authenticat
   return copy
 }
 
-function pairingTranscript(request: PairingRequest, responderPublicKey: string): string {
-  return ['HMTrans-pairing-v1', request.requestId, request.requesterDeviceId, request.requesterFingerprint,
-    request.targetDeviceId, request.targetFingerprint, request.requesterPublicKey, responderPublicKey].join('|')
+function pairingAuthenticationKey(shared: Uint8Array, transcript: string): Uint8Array {
+  return hkdf(shared, sha256(utf8(transcript)), utf8('HMTrans|pairing-auth-v2'))
 }
 
-function x25519Secret(local: cryptoFramework.KeyPair, remotePublicKey: string): Uint8Array {
-  try {
-    if (!canIUse('SystemCapability.Security.CryptoFramework.Key.AsymKey') || !canIUse('SystemCapability.Security.CryptoFramework.KeyAgreement')) {
-      throw new Error('当前设备不支持 X25519 密钥协商')
-    }
-    // @SuppressWarnings syscap
-    const generator = cryptoFramework.createAsyKeyGenerator('X25519')
-    const remote = generator.convertKeySync({ data: base64Decode(remotePublicKey) }, null)
-    // @SuppressWarnings syscap
-    return cryptoFramework.createKeyAgreement('X25519').generateSecretSync(local.priKey, remote.pubKey).data
-  } catch (_) {
-    throw new Error('X25519 临时密钥协商失败')
-  }
-}
-
-function pairingAuthenticationKey(shared: Uint8Array, code: string, transcript: string): Uint8Array {
-  const salt = sha256(utf8(`HMTrans|pairing-code|${code}`))
-  return hkdf(shared, salt, utf8(`HMTrans|pairing-auth-v1|${transcript}`))
-}
-
-function pairingMasterSecret(shared: Uint8Array, authKey: Uint8Array, transcript: string): string {
-  return toHex(hkdf(shared, authKey, utf8(`HMTrans|master-secret-v1|${transcript}`)))
+function pairingMasterSecret(shared: Uint8Array, transcript: string): string {
+  return toHex(hkdf(shared, sha256(utf8(transcript)), utf8('HMTrans|master-secret-v2')))
 }
 
 function hkdf(key: Uint8Array, salt: Uint8Array, info: Uint8Array): Uint8Array {

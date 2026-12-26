@@ -575,6 +575,14 @@ final class TransferViewModel {
             }
             return restored
         }
+        // New records retain the original wire ID across restarts. Old optional
+        // rows remain decodable; pause intent remains under the user's control.
+        for item in currentTransfers where item.direction == .receiving {
+            if let wireID = item.wireTransferID {
+                receivingTransferIds[wireID] = item.id
+                if item.state == .paused { receiver.pauseTransfer(wireID) }
+            }
+        }
         historyTransfers = snapshot.history
         if let databaseError = store.consumeLastError() {
             status = "本地状态数据库异常：\(databaseError)"
@@ -774,7 +782,7 @@ final class TransferViewModel {
             return
         }
         guard let control = transferControls[item.id] else {
-            if item.state == .waiting || item.state == .failed {
+            if item.state == .waiting || item.state == .failed || item.state == .paused {
                 resumePersistedTransfer(item)
             } else {
                 status = "该任务当前没有活动连接"
@@ -869,12 +877,12 @@ final class TransferViewModel {
                 await MainActor.run {
                     guard let self else { return }
                     if outcome.response.accepted, let sharedSecret = outcome.sharedSecret {
-                        TrustedDevicesStore.insert(
+                        guard TrustedDevicesStore.insert(
                             device.deviceId,
                             fingerprint: fingerprint,
                             sharedSecret: sharedSecret,
                             securityVersion: hmTransSecurityVersion
-                        )
+                        ) else { self.status = "配对失败：无法安全保存配对密钥"; return }
                         self.persist(device: device)
                         self.useDevice(device)
                         try? self.discovery?.probe(address: device.ip)
@@ -1341,12 +1349,12 @@ final class TransferViewModel {
                             identityFingerprint: request.requesterFingerprint
                         )
                         let authorization = PairingAuthorization(code: code) { [weak self] sharedSecret in
-                            TrustedDevicesStore.insert(
+                            guard TrustedDevicesStore.insert(
                                 request.requesterDeviceId,
                                 fingerprint: request.requesterFingerprint,
                                 sharedSecret: sharedSecret,
                                 securityVersion: hmTransSecurityVersion
-                            )
+                            ) else { throw HMTransError.system("无法安全保存配对密钥") }
                             DispatchQueue.main.async {
                                 guard let self else { return }
                                 // Successful pairing resets rate-limit counters.
@@ -1366,7 +1374,7 @@ final class TransferViewModel {
                     evaluateOnMain(timeout: 5, fallback: false) {
                         let now = Int64(Date().timeIntervalSince1970 * 1_000)
                         guard request.targetDeviceId == self.deviceId,
-                              abs(now - request.issuedAt) <= 30_000,
+                              hmTransTimestampIsFresh(request.issuedAt, now: now, allowedSkew: 30_000),
                               TrustedDevicesStore.matches(
                                   request.requesterDeviceId,
                                   fingerprint: request.requesterFingerprint

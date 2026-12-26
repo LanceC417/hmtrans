@@ -103,21 +103,11 @@ extension TransferViewModel {
     }
 
     func mergeDiscoveredDevice(_ incoming: DeviceInfo) {
-        // 缺少身份数据只表示数据包未验证，不代表已配对安装更换了身份。
-        // 仅当对端提供明确且不同于本地记录的指纹时才撤销信任。
+        // UDP 发现未经认证：缺失或不匹配的指纹不能撤销信任、改写可信地址。
+        // 真正安装身份变化由用户显式解除旧配对后重新配对。
         if TrustedDevicesStore.contains(incoming.deviceId),
-           let fingerprint = incoming.identityFingerprint,
-           !fingerprint.isEmpty,
-           !TrustedDevicesStore.matches(incoming.deviceId, fingerprint: fingerprint) {
-            TrustedDevicesStore.remove(incoming.deviceId)
-            selectedTargetDeviceIDs.remove(incoming.deviceId)
-            status = "设备身份已变化，请重新配对：\(incoming.deviceName)"
-            recordDiagnostic(
-                code: "PAIR-IDENTITY-CHANGED",
-                module: "pairing",
-                message: "stored fingerprint mismatch",
-                deviceID: incoming.deviceId
-            )
+           !TrustedDevicesStore.matches(incoming.deviceId, fingerprint: incoming.identityFingerprint) {
+            return
         }
         let matches = nearbyDevices.filter { discoveredDevice($0, matches: incoming) }
 

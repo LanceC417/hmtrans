@@ -77,8 +77,8 @@ public final class TreeContentCatalog: @unchecked Sendable {
         fromIndex: Int
     ) -> [TreeDupEntry] {
         guard !deviceID.isEmpty else { return [] }
-        loadIfNeeded()
         lock.lock()
+        loadIfNeeded()
         let snapshot = entries
         lock.unlock()
 
@@ -103,8 +103,8 @@ public final class TreeContentCatalog: @unchecked Sendable {
         stagingRoot: URL
     ) -> Bool {
         guard !deviceID.isEmpty, !manifestEntry.isDirectory, manifestEntry.size > 0 else { return false }
-        loadIfNeeded()
         lock.lock()
+        loadIfNeeded()
         let known = entries[key(deviceID: deviceID, rootName: rootName, path: manifestEntry.path)]
         lock.unlock()
         guard let known, known.size == manifestEntry.size, fileStillMatches(known) else { return false }
@@ -137,9 +137,9 @@ public final class TreeContentCatalog: @unchecked Sendable {
         destination: URL
     ) {
         guard !deviceID.isEmpty, !hashes.isEmpty else { return }
-        loadIfNeeded()
         var recorded = 0
         lock.lock()
+        loadIfNeeded()
         for entry in manifest.entries where !entry.isDirectory {
             guard let digest = hashes[entry.path], digest.count == 64 else { continue }
             let url = destination.appendingPathComponent(entry.path)
@@ -159,23 +159,21 @@ public final class TreeContentCatalog: @unchecked Sendable {
             pruneLocked()
         }
         dirty = true
+        let total = entries.count
         lock.unlock()
-        catalogLog.info("TREE-CATALOG-RECORD root=\(rootName, privacy: .public) entries=\(recorded) total=\(self.entries.count)")
+        catalogLog.info("TREE-CATALOG-RECORD root=\(rootName, privacy: .public) entries=\(recorded) total=\(total)")
         saveIfNeeded()
     }
 
     func saveIfNeeded() {
         lock.lock()
-        guard dirty else {
-            lock.unlock()
-            return
-        }
-        dirty = false
+        defer { lock.unlock() }
+        guard dirty else { return }
         let snapshot = Snapshot(version: 1, entries: entries)
-        lock.unlock()
         guard let data = try? JSONEncoder().encode(snapshot) else { return }
         do {
             try data.write(to: fileURL, options: .atomic)
+            dirty = false
         } catch {
             catalogLog.warning("TREE-CATALOG-SAVE-FAIL \(error.localizedDescription, privacy: .public)")
         }

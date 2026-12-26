@@ -43,6 +43,7 @@ export interface TreeManifestAck {
   accepted: boolean
   reason?: string
   resumeIndex: number
+  flowWindowBytes?: number
 }
 
 /** 发送端已解析好的本地条目，携带真实路径以便按序流式发送。 */
@@ -102,22 +103,33 @@ export function validateTreeManifest(manifest: TreeManifest, requiresHashes: boo
   if (manifest.type !== 'tree_manifest' || manifest.app !== 'HMTrans') {
     throw new Error('不支持的目录树清单')
   }
-  if (manifest.rootName.length === 0 || manifest.rootName.length > MAX_TREE_PATH_LENGTH) {
+  if (manifest.rootName.length === 0 || manifest.rootName.length > MAX_TREE_PATH_LENGTH || manifest.rootName.indexOf('/') >= 0 || manifest.rootName.indexOf('\\') >= 0) {
     throw new Error('目录树缺少根目录名称')
   }
   validateTreeEntryPath(manifest.rootName)
   if (!Number.isSafeInteger(manifest.entries.length) || manifest.entries.length > MAX_TREE_ENTRY_COUNT) {
     throw new Error('目录树条目过多')
   }
-  const seen = new Set<string>()
+  const seen = new Map<string, boolean>()
+  const spellings = new Map<string, string>()
   let total = 0
   for (let index = 0; index < manifest.entries.length; index += 1) {
     const entry = manifest.entries[index]
     validateTreeEntryPath(entry.path)
-    if (seen.has(entry.path)) {
+    const normalized = entry.path.normalize('NFC')
+    const key = normalized.toLowerCase()
+    let originalPrefix = ''
+    for (const part of normalized.split('/')) {
+      originalPrefix = originalPrefix.length === 0 ? part : originalPrefix + '/' + part
+      const folded = originalPrefix.toLowerCase()
+      const old = spellings.get(folded)
+      if (old !== undefined && old !== originalPrefix) throw new Error('目录树路径大小写冲突')
+      spellings.set(folded, originalPrefix)
+    }
+    if (seen.has(key)) {
       throw new Error(`目录树存在重复条目：${entry.path}`)
     }
-    seen.add(entry.path)
+    seen.set(key, isDirectoryEntry(entry))
     if (isDirectoryEntry(entry)) {
       if (entry.size !== 0 || (entry.sha256 !== undefined && entry.sha256.length > 0)) {
         throw new Error('目录树目录条目不应携带大小或哈希')
@@ -143,6 +155,14 @@ export function validateTreeManifest(manifest: TreeManifest, requiresHashes: boo
       throw new Error('目录树总大小超过 512 GiB 上限')
     }
   }
+  seen.forEach((_isDirectory: boolean, key: string) => {
+    const parts = key.split('/')
+    let prefix = ''
+    for (let i = 0; i < parts.length - 1; i++) {
+      prefix = prefix.length === 0 ? parts[i] : prefix + '/' + parts[i]
+      if (seen.get(prefix) === false) throw new Error('目录树文件与子目录冲突')
+    }
+  })
 }
 
 /** picker URI 可能带尾部斜杠，直接字符串拼接会产生双斜杠并导致 ENOENT。 */
@@ -192,12 +212,12 @@ export async function buildTreeSource(
       validateTreeEntryPath(childRelative)
       let stat: fs.Stat
       try {
-        stat = fs.statSync(childPath)
+        stat = fs.lstatSync(childPath)
       } catch (err) {
         // 个别 URI 形态要求子名经过百分号编码，重试一次后仍失败才报错，并带上定位信息。
         const encodedPath = joinChildPath(current, encodeURIComponent(name))
         try {
-          stat = fs.statSync(encodedPath)
+          stat = fs.lstatSync(encodedPath)
           childPath = encodedPath
         } catch (_) {
           logWarn('TREE-STAT-FAIL', `parent=${current}|name=${name}|error=${errorText(err)}`)
@@ -301,7 +321,7 @@ export async function buildStreamingTreeSource(
       const childPath = joinChildPath(current, name)
       const childRelative = relative.length === 0 ? name : `${relative}/${name}`
       validateTreeEntryPath(childRelative)
-      const stat = fs.statSync(childPath)
+      const stat = fs.lstatSync(childPath)
       if (stat.isSymbolicLink()) {
         throw new Error(`文件夹包含符号链接，无法发送：${name}`)
       }
@@ -394,8 +414,8 @@ export function treeHasEntries(source: TreeSource): boolean {
 }
 
 export function encodeTreeManifestAck(transferId: string, accepted: boolean, reason?: string,
-  resumeIndex: number = 0): TreeManifestAck {
-  return { type: 'tree_manifest_ack', transferId, accepted, reason, resumeIndex }
+  resumeIndex: number = 0, flowWindowBytes?: number): TreeManifestAck {
+  return { type: 'tree_manifest_ack', transferId, accepted, reason, resumeIndex, flowWindowBytes }
 }
 
 export function parseTreeManifest(text: string): TreeManifest {

@@ -12,6 +12,7 @@ import {
   CastNetworkTestResult,
   CastPacketFlags,
   ScreenCastCipher,
+  signCastNetworkTestHello,
   buildCastHeader,
   castPacket,
   concatBuffers,
@@ -49,6 +50,7 @@ interface ReceivedTestPacket {
 export class ScreenCastNetworkTestService {
   private client?: socket.TCPSocket
   private cipher?: ScreenCastCipher
+  private receiveCipher?: ScreenCastCipher
   private sessionId: string = ''
   private outgoingSequence: number = 1
   private lastIncomingSequence: number = -1
@@ -65,7 +67,7 @@ export class ScreenCastNetworkTestService {
     const client = socket.constructTCPSocketInstance()
     this.client = client
     this.sessionId = util.generateRandomUUID(false)
-    this.cipher = new ScreenCastCipher(target.sharedSecret, this.sessionId, 'screen-cast-network-test-v1')
+    this.receiveCipher = new ScreenCastCipher(target.sharedSecret, this.sessionId, 'screen-cast-test-ack-v2')
     this.outgoingSequence = 1
     this.lastIncomingSequence = -1
     this.receiveBuffer = new ArrayBuffer(0)
@@ -85,16 +87,20 @@ export class ScreenCastNetworkTestService {
         identityFingerprint: target.localFingerprint, sessionId: this.sessionId,
         payloadBytes: TEST_PAYLOAD_BYTES,
       }
+      hello.proof = signCastNetworkTestHello(hello, target.sharedSecret)
       const ackPromise = this.waitForAck()
       await client.send({
         data: castPacket(CastMessageType.NETWORK_TEST_HELLO, CastPacketFlags.NONE,
           encodeCastJson(hello), this.nextSequence(), 0),
       })
       const ack = await withTimeout(ackPromise, TEST_TIMEOUT_MS, 'Mac 未响应投屏网络测试')
-      if (!ack.accepted || ack.sessionId !== this.sessionId) {
+      if (!ack.accepted || ack.sessionId !== this.sessionId || !ack.receiverNonce || ack.receiverNonce.length > 80) {
         throw new Error(ack.reason ?? 'Mac 拒绝了投屏网络测试')
       }
 
+      const context = `${this.sessionId}|${ack.receiverNonce}`
+      this.cipher = new ScreenCastCipher(target.sharedSecret, context, 'screen-cast-test-to-mac-v2')
+      this.receiveCipher = new ScreenCastCipher(target.sharedSecret, context, 'screen-cast-test-to-pad-v2')
       const rtts: Array<number> = []
       for (let index = 0; index < PING_COUNT; index++) {
         const ping: CastNetworkTestPing = { index, sentAtMs: Date.now() }
@@ -208,8 +214,8 @@ export class ScreenCastNetworkTestService {
   }
 
   private async decrypt(packet: ReceivedTestPacket): Promise<ArrayBuffer> {
-    if (!this.cipher) throw new Error('投屏网络测试密钥不可用')
-    return this.cipher.decrypt(packet.payload, packet.header)
+    if (!this.receiveCipher) throw new Error('投屏网络测试密钥不可用')
+    return this.receiveCipher.decrypt(packet.payload, packet.header)
   }
 
   private async sendEncrypted(type: CastMessageType, plain: ArrayBuffer): Promise<void> {

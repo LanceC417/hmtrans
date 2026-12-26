@@ -43,6 +43,7 @@ final class ScreenCastReceiverService: ScreenCastReceiving, @unchecked Sendable 
     private var activeNetworkTest: ScreenCastReceiverSession?
     /// Briefly suppress sender auto-reconnect for sessions explicitly stopped by Mac.
     private var localStops: [String: Date] = [:]
+    private var seenHelloIDs: [String: Date] = [:]
     private var callbacks: Callbacks?
 
     func start(port: UInt16, callbacks: Callbacks) throws {
@@ -158,6 +159,13 @@ final class ScreenCastReceiverService: ScreenCastReceiving, @unchecked Sendable 
         guard let secret = TrustedDevicesStore.sharedSecret(for: hello.deviceId), secret.count == 64 else {
             return .rejected("该配对来自旧版本，请删除设备后重新配对以启用投屏")
         }
+        guard let proof = hello.proof,
+              let expected = try? hmTransAuthenticationCode(sharedSecret: secret,
+                  purpose: "screen-cast-hello-v2", canonicalText: hello.authenticationText),
+              hmTransSecureHexEquals(proof, expected),
+              rememberHelloID("cast|\(hello.deviceId)|\(hello.connectionId)") else {
+            return .rejected("投屏请求认证失败或已使用")
+        }
         if let stopUntil = localStops[hello.sessionId], stopUntil > Date() {
             return .stopped(secret)
         }
@@ -168,6 +176,14 @@ final class ScreenCastReceiverService: ScreenCastReceiving, @unchecked Sendable 
             return .rejected(reason)
         }
         return .accepted(secret)
+    }
+
+    private func rememberHelloID(_ id: String) -> Bool {
+        let now = Date()
+        seenHelloIDs = seenHelloIDs.filter { $0.value > now }
+        guard seenHelloIDs[id] == nil, seenHelloIDs.count < 2048 else { return false }
+        seenHelloIDs[id] = now.addingTimeInterval(600)
+        return true
     }
 
     private func claim(_ session: ScreenCastReceiverSession, hello: ScreenCastHello) -> AuthorizationResult {
@@ -211,7 +227,12 @@ final class ScreenCastReceiverService: ScreenCastReceiving, @unchecked Sendable 
                   hello.sessionId.utf8.count <= 256,
                   (8 * 1_024 * 1_024...64 * 1_024 * 1_024).contains(hello.payloadBytes),
                   TrustedDevicesStore.matches(hello.deviceId, fingerprint: hello.identityFingerprint),
-                  let secret = TrustedDevicesStore.sharedSecret(for: hello.deviceId), secret.count == 64 else {
+                  let secret = TrustedDevicesStore.sharedSecret(for: hello.deviceId), secret.count == 64,
+                  let proof = hello.proof,
+                  let expected = try? hmTransAuthenticationCode(sharedSecret: secret, purpose: "screen-cast-test-hello-v2",
+                      canonicalText: hello.authenticationText),
+                  hmTransSecureHexEquals(proof, expected),
+                  rememberHelloID("test|\(hello.deviceId)|\(hello.sessionId)") else {
                 return .rejected("网络测试身份或参数无效")
             }
             guard activeSessions.isEmpty else {
@@ -278,6 +299,7 @@ private final class ScreenCastReceiverSession: @unchecked Sendable {
     private let queue: DispatchQueue
     private var parser = ScreenCastPacketParser()
     private var cipher: ScreenCastCipher?
+    private var inboundCipher: ScreenCastCipher?
     private var hello: ScreenCastHello?
     private var networkTestHello: ScreenCastNetworkTestHello?
     private var networkTestStartedAt: Date?
@@ -399,18 +421,15 @@ private final class ScreenCastReceiverSession: @unchecked Sendable {
                 switch owner?.acceptNetworkTest(self, hello: testHello) {
                 case let .accepted(secret):
                     do {
-                        cipher = try ScreenCastCipher(
-                            sharedSecret: secret,
-                            sessionID: testHello.sessionId,
-                            purpose: "screen-cast-network-test-v1"
-                        )
+                        let nonce = UUID().uuidString.lowercased()
+                        cipher = try ScreenCastCipher(sharedSecret: secret, sessionID: testHello.sessionId,
+                            purpose: "screen-cast-test-ack-v2")
                         networkTestHello = testHello
-                        send(try encryptedPacket(
-                            type: .ack,
-                            payload: encodeScreenCastJSON(
-                                ScreenCastAck(accepted: true, sessionId: testHello.sessionId)
-                            )
-                        ))
+                        send(try encryptedPacket(type: .ack, payload: encodeScreenCastJSON(
+                            ScreenCastAck(accepted: true, sessionId: testHello.sessionId, receiverNonce: nonce))))
+                        let context = "\(testHello.sessionId)|\(nonce)"
+                        inboundCipher = try ScreenCastCipher(sharedSecret: secret, sessionID: context, purpose: "screen-cast-test-to-mac-v2")
+                        cipher = try ScreenCastCipher(sharedSecret: secret, sessionID: context, purpose: "screen-cast-test-to-pad-v2")
                         lastHeartbeat = Date()
                         startHeartbeatWatchdog()
                     } catch {
@@ -435,15 +454,15 @@ private final class ScreenCastReceiverSession: @unchecked Sendable {
             switch owner?.accept(self, hello: castHello) {
             case let .accepted(secret):
                 do {
-                    cipher = try ScreenCastCipher(
-                        sharedSecret: secret,
-                        sessionID: "\(castHello.sessionId)|\(castHello.connectionId)"
-                    )
+                    let base = "\(castHello.sessionId)|\(castHello.connectionId)"
+                    let nonce = UUID().uuidString.lowercased()
+                    cipher = try ScreenCastCipher(sharedSecret: secret, sessionID: base, purpose: "screen-cast-ack-v2")
                     self.hello = castHello
-                    send(try encryptedPacket(
-                        type: .ack,
-                        payload: encodeScreenCastJSON(ScreenCastAck(accepted: true, sessionId: castHello.sessionId))
-                    ))
+                    send(try encryptedPacket(type: .ack, payload: encodeScreenCastJSON(
+                        ScreenCastAck(accepted: true, sessionId: castHello.sessionId, receiverNonce: nonce))))
+                    let context = "\(base)|\(nonce)"
+                    inboundCipher = try ScreenCastCipher(sharedSecret: secret, sessionID: context, purpose: "screen-cast-to-mac-v2")
+                    cipher = try ScreenCastCipher(sharedSecret: secret, sessionID: context, purpose: "screen-cast-to-pad-v2")
                     lastHeartbeat = Date()
                     startHeartbeatWatchdog()
                 } catch {
@@ -456,7 +475,8 @@ private final class ScreenCastReceiverSession: @unchecked Sendable {
                 // context so it cannot be forged or replayed to stop a sender.
                 cipher = try ScreenCastCipher(
                     sharedSecret: secret,
-                    sessionID: "\(castHello.sessionId)|\(castHello.connectionId)"
+                    sessionID: "\(castHello.sessionId)|\(castHello.connectionId)",
+                    purpose: "screen-cast-ack-v2"
                 )
                 let reason = "Mac 已停止投屏"
                 let finalAck = try encryptedPacket(
@@ -480,14 +500,14 @@ private final class ScreenCastReceiverSession: @unchecked Sendable {
 
         let encrypted = packet.header.flags.contains(.encrypted)
         let freshSequence = isNewIncomingSequence(packet.header.sequence)
-        guard encrypted, freshSequence, let cipher else {
+        guard encrypted, freshSequence, let inboundCipher else {
             screenCastLogger.error(
                 "鉴权后帧头无效：type=\(packet.header.type.rawValue) flags=\(packet.header.flags.rawValue) seq=\(packet.header.sequence) last=\(self.lastIncomingSequence ?? 0) encrypted=\(encrypted) fresh=\(freshSequence) hasCipher=\(self.cipher != nil)"
             )
             throw ScreenCastProtocolError.invalidHeader
         }
         lastIncomingSequence = packet.header.sequence
-        let payload = try cipher.decrypt(packet.payload, authenticating: packet.headerData)
+        let payload = try inboundCipher.decrypt(packet.payload, authenticating: packet.headerData)
         lastHeartbeat = Date()
         if !didPublishAuthentication, let hello {
             didPublishAuthentication = true

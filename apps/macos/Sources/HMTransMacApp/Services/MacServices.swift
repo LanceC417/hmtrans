@@ -9,10 +9,11 @@ enum TrustedDevicesStore {
         PairingConfigurationStore.contains(deviceId)
     }
 
+    @discardableResult
     static func insert(
         _ deviceId: String?, fingerprint: String?, sharedSecret: String? = nil,
         securityVersion: Int = hmTransSecurityVersion
-    ) {
+    ) -> Bool {
         PairingConfigurationStore.insert(
             deviceId,
             fingerprint: fingerprint,
@@ -196,8 +197,10 @@ private func runAlertWithTimeout(
     let state = ModalAnswerState()
     let timer = Timer(timeInterval: timeout, repeats: false) { _ in
         guard !state.isAnswered else { return }
-        Task { @MainActor in
-            NSApp.abortModal()
+        // This timer is scheduled on the main modal run loop. Do not enqueue a
+        // Swift task that may not execute until the nested modal exits.
+        MainActor.assumeIsolated {
+            if !state.isAnswered { NSApp.abortModal() }
         }
     }
     RunLoop.main.add(timer, forMode: .modalPanel)

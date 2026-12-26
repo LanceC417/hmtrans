@@ -237,8 +237,14 @@ export class PadTransferController {
       return
     }
     if (item.state === TransferState.Paused) {
-      this.outgoingCoordinator.resume(item.id)
-      this.markCurrentTransferState(item.id, TransferState.Active, '正在继续传输')
+      if (this.outgoingCoordinator.hasSession(item.id)) {
+        this.outgoingCoordinator.resume(item.id)
+        this.markCurrentTransferState(item.id, TransferState.Active, '正在继续传输')
+      } else {
+        this.markCurrentTransferState(item.id, TransferState.Waiting, '等待设备连接后继续')
+        const device = this.matchingDevice(item)
+        if (device) this.host.resumeWaitingTransfers(device)
+      }
     } else {
       this.outgoingCoordinator.pause(item.id)
       this.markCurrentTransferState(item.id, TransferState.Paused, '已暂停网络发送')

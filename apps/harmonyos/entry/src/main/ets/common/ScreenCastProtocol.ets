@@ -1,10 +1,10 @@
 import { cryptoFramework } from '@kit.CryptoArchitectureKit'
 import { arrayBufferToString, stringToArrayBuffer } from './Bytes'
 import { errorText } from './ErrorText'
-import { derivePurposeKey } from './PairingSecurity'
+import { derivePurposeKey, authenticationCode } from './PairingSecurity'
 
 export const CAST_HEADER_LENGTH: number = 32
-export const CAST_PROTOCOL_VERSION: string = '0.3.0'
+export const CAST_PROTOCOL_VERSION: string = '0.4.0'
 export const CAST_MAX_CONTROL_BYTES: number = 64 * 1024
 export const CAST_MAX_MEDIA_BYTES: number = 8 * 1024 * 1024
 export const CAST_HEARTBEAT_INTERVAL_MS: number = 2000
@@ -53,12 +53,14 @@ export interface CastHello {
   width: number
   height: number
   frameRate: number
+  proof?: string
 }
 
 export interface CastAck {
   accepted: boolean
   sessionId: string
   reason?: string
+  receiverNonce?: string
 }
 
 export interface CastNetworkTestHello {
@@ -69,6 +71,7 @@ export interface CastNetworkTestHello {
   identityFingerprint: string
   sessionId: string
   payloadBytes: number
+  proof?: string
 }
 
 export interface CastNetworkTestPing {
@@ -87,6 +90,21 @@ export interface CastNetworkTestResult {
 }
 
 /** 持久配对密钥只在两台已配对设备之间保存；投屏会为每个包使用独立随机 nonce。 */
+function castAuthenticationText(fields: Array<string>): string {
+  return fields.map((value: string) => `${new Uint8Array(stringToArrayBuffer(value)).length}:${value}`).join('|')
+}
+
+export function signCastHello(hello: CastHello, secret: string): string {
+  return authenticationCode(secret, 'screen-cast-hello-v2', castAuthenticationText([hello.app, hello.protocol,
+    hello.deviceId, hello.deviceName, hello.identityFingerprint, hello.sessionId, hello.connectionId, hello.codec,
+    `${hello.width}`, `${hello.height}`, `${hello.frameRate}`]))
+}
+
+export function signCastNetworkTestHello(hello: CastNetworkTestHello, secret: string): string {
+  return authenticationCode(secret, 'screen-cast-test-hello-v2', castAuthenticationText([hello.app, hello.protocol,
+    hello.deviceId, hello.deviceName, hello.identityFingerprint, hello.sessionId, `${hello.payloadBytes}`]))
+}
+
 export class ScreenCastCipher {
   private key: cryptoFramework.SymKey
 

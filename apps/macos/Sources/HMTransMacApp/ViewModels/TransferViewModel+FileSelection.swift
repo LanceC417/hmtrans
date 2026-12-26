@@ -24,6 +24,7 @@ extension TransferViewModel {
             receiveDirectory = url.path
             UserDefaults.standard.set(url.path, forKey: Self.receiveDirectoryKey)
             status = "接收目录：\(url.path)"
+            receiver.updateOutputDirectory(url.path)
             ensureReceiverAndDiscovery()
         }
     }

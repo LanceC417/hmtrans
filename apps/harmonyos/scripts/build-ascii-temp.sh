@@ -193,6 +193,7 @@ mkdir -p "$PROJECT_DIR/node_modules/@ohos"
 ln -sfn "$HVIGOR_CORE_DIR" "$PROJECT_DIR/node_modules/@ohos/hvigor"
 ln -sfn "$HVIGOR_PLUGIN_DIR" "$PROJECT_DIR/node_modules/@ohos/hvigor-ohos-plugin"
 export NODE_PATH="$PROJECT_DIR/node_modules"
+export HMTRANS_PAIRING_CORE_DIR="$REPO_ROOT/pairing-core"
 
 cd "$PROJECT_DIR"
 echo "执行：JAVA_HOME=$JAVA_HOME_DIR DEVECO_SDK_HOME=$SDK_HOME PATH=$JAVA_HOME_DIR/bin:\$PATH"

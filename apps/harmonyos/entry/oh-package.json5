@@ -6,6 +6,7 @@
   "author": "linksc",
   "license": "",
   "dependencies": {
-    "libhmtrans_cast.so": "file:./src/main/cpp/types/libhmtrans_cast"
+    "libhmtrans_cast.so": "file:./src/main/cpp/types/libhmtrans_cast",
+    "libhmtrans_pairing.so": "file:./src/main/cpp/types/libhmtrans_pairing"
   }
 }

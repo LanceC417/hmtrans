@@ -1,4 +1,4 @@
-import { arrayBufferToString } from '../common/Bytes'
+import { util } from '@kit.ArkTS'
 import { logError, logFlow, logWarn } from '../common/TransferLog'
 
 const MAX_CONTROL_LINE_CHARS: number = 64 * 1024
@@ -16,6 +16,7 @@ interface PendingLine {
  * message 监听器的空窗期丢失最终结果，尤其是很小的文件几乎会立即完成。
  */
 export class ControlLineInbox {
+  private decoder = util.TextDecoder.create('utf-8', { ignoreBOM: true, fatal: true })
   private buffer: string = ''
   private lines: Array<string> = []
   private waiters: Array<PendingLine> = []
@@ -24,7 +25,7 @@ export class ControlLineInbox {
   append(data: ArrayBuffer): void {
     if (this.terminalError) return
     try {
-      this.buffer += arrayBufferToString(data)
+      this.buffer += this.decoder.decodeToString(new Uint8Array(data), { stream: true })
       if (this.buffer.length > MAX_CONTROL_LINE_CHARS && this.buffer.indexOf('\n') < 0) {
         throw new Error('控制帧超过 64 KiB 上限')
       }

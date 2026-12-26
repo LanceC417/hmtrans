@@ -18,8 +18,8 @@
 
     <aside class="site-notice" aria-label="发布状态">
       <div>
-        <strong>v0.4.0 更新</strong>
-        <span>加固配对连接与断线续传，改进目录接收校验；新版 Mac 已发布，鸿蒙可下载版本以华为应用市场为准。</span>
+        <strong>v0.4.1 更新</strong>
+        <span>新版采用安全配对协议 v2，修复互传、断点续传与投屏问题。两端须同步升级并重新配对一次；鸿蒙应用市场尚未上线新版时，请保留 Mac v0.4.0。</span>
       </div>
       <a href="/connection-help.html">连不上时先看这里</a>
     </aside>
@@ -31,8 +31,8 @@
           <h1>HM互传</h1>
           <p class="lead">把手机拍的视频发到 Mac 剪辑，或把电脑上的整个文件夹发给鸿蒙手机、平板。两端连到同一局域网就能互传原文件，不用登录，也不用上传网盘。演示时，还能把鸿蒙画面投到 Mac。</p>
           <div class="hero-actions">
-            <a class="button primary" href="https://github.com/LanceC417/HMTrans/releases/download/v0.4.0/HMTrans.dmg">下载 Mac 版</a>
-            <a class="button secondary" href="https://github.com/LanceC417/HMTrans/releases">查看其他版本</a>
+            <a class="button primary" href="https://github.com/LanceC417/HMTrans/releases/download/v0.4.1/HMTrans.dmg">下载 Mac 版</a>
+            <a class="button secondary" href="https://github.com/LanceC417/HMTrans/releases/download/v0.4.0/HMTrans.dmg">旧版 Mac v0.4.0（适配旧版鸿蒙）</a>
             <a class="button secondary" href="https://github.com/LanceC417/HMTrans">查看源码</a>
           </div>
         </div>
@@ -60,7 +60,7 @@
       <section class="status-band" aria-label="版本状态">
         <div>
           <strong>当前状态</strong>
-          <span>Mac 版 v0.4.0 · HarmonyOS 版以华为应用市场显示为准</span>
+          <span>Mac v0.4.1 · HarmonyOS 版以华为应用市场显示为准（两端安全版本需一致）</span>
         </div>
         <div>
           <strong>连接方式</strong>
@@ -185,11 +185,12 @@
               <img src="/site-assets/device-macbook.png" alt="" width="96" height="96" loading="lazy" decoding="async">
               <div>
                 <h3>macOS</h3>
-                <p>v0.4.0，适用于 macOS 26 及以上。安装包使用本地签名，未经 Apple 公证。首次打开若被系统拦住，请查看「系统设置 → 隐私与安全性」。</p>
+                <p>v0.4.1，适用于 macOS 26 及以上。安装包使用本地签名，未经 Apple 公证。首次打开若被系统拦住，请查看「系统设置 → 隐私与安全性」。</p>
               </div>
             </div>
             <div class="download-actions">
-              <a class="button primary" href="https://github.com/LanceC417/HMTrans/releases/download/v0.4.0/HMTrans.dmg">直接下载 DMG</a>
+              <a class="button primary" href="https://github.com/LanceC417/HMTrans/releases/download/v0.4.1/HMTrans.dmg">直接下载 DMG</a>
+              <a class="button secondary" href="https://github.com/LanceC417/HMTrans/releases/download/v0.4.0/HMTrans.dmg">旧版 Mac v0.4.0</a>
               <a class="button secondary" href="https://github.com/LanceC417/HMTrans/releases">查看 Mac 版发布记录</a>
             </div>
             <div class="download-note">
@@ -206,7 +207,7 @@
               </div>
             </div>
             <div class="download-note">
-              <span>Mac 的 DMG 不包含 HarmonyOS 安装包。</span>
+              <span>Mac 的 DMG 不包含 HarmonyOS 安装包。请确保两端安全协议版本一致。</span>
               <a href="/connection-help.html">连接问题说明</a>
             </div>
           </article>
@@ -220,9 +221,9 @@
         </div>
         <div class="roadmap-grid">
           <article class="roadmap-item active">
-            <span>v0.4.0</span>
-            <h3>连接和断点续传加固</h3>
-            <p>完善配对认证、接收文件校验和断线恢复。Mac 已更新至 v0.4.0，鸿蒙版以应用市场展示为准。</p>
+            <span>v0.4.1</span>
+            <h3>安全配对与稳定性升级</h3>
+            <p>SPAKE2 安全配对、双向身份确认、目录恢复及投屏加固。双端更新后重新配对，保留历史；鸿蒙新版上线前仍可下载旧版 Mac。</p>
           </article>
           <article class="roadmap-item active">
             <span>v0.1</span>

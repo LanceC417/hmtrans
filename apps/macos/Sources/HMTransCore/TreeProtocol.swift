@@ -66,20 +66,32 @@ public struct TreeManifestAck: Codable, Sendable {
     public let accepted: Bool
     public let reason: String?
     public let resumeIndex: Int
+    public let flowWindowBytes: Int64?
 
     public init(
         type: String = "tree_manifest_ack",
         transferId: String,
         accepted: Bool,
         reason: String? = nil,
-        resumeIndex: Int = 0
+        resumeIndex: Int = 0, flowWindowBytes: Int64? = nil
     ) {
         self.type = type
         self.transferId = transferId
         self.accepted = accepted
         self.reason = reason
         self.resumeIndex = resumeIndex
+        self.flowWindowBytes = flowWindowBytes
     }
+}
+
+/// Optional application-level flow control from the receiver; final ACK is sent
+/// only after the entry hash has been checked.
+struct TreeFlowAck: Codable, Sendable {
+    let type: String
+    let transferId: String
+    let index: Int
+    let receivedBytes: Int64
+    let verified: Bool
 }
 
 /// 发送端已解析好的本地条目，携带真实文件地址以便按序流式发送。
@@ -249,20 +261,33 @@ public func validateTreeManifest(_ manifest: TreeManifest, requiresHashes: Bool 
     guard manifest.type == "tree_manifest", manifest.app == "HMTrans" else {
         throw HMTransError.protocolError("不支持的目录树清单")
     }
-    guard !manifest.rootName.isEmpty else {
+    guard isValidHMTransFileName(manifest.rootName) else {
         throw HMTransError.protocolError("目录树缺少根目录名称")
     }
     try validateTreeEntryPath(manifest.rootName)
     guard manifest.entries.count <= maxTreeEntryCount else {
         throw HMTransError.protocolError("目录树条目过多")
     }
-    var seen = Set<String>()
+    var seen = [String: Bool]()
+    var spellings = [String: String]()
     var total: Int64 = 0
     for entry in manifest.entries {
         try validateTreeEntryPath(entry.path)
-        guard seen.insert(entry.path).inserted else {
+        let normalized = entry.path.precomposedStringWithCanonicalMapping
+        let key = normalized.lowercased()
+        var originalPrefix = ""
+        for segment in normalized.split(separator: "/") {
+            originalPrefix = originalPrefix.isEmpty ? String(segment) : originalPrefix + "/" + segment
+            let folded = originalPrefix.lowercased()
+            if let old = spellings[folded], old != originalPrefix {
+                throw HMTransError.protocolError("目录树路径大小写冲突")
+            }
+            spellings[folded] = originalPrefix
+        }
+        guard seen[key] == nil else {
             throw HMTransError.protocolError("目录树存在重复条目：\(entry.path)")
         }
+        seen[key] = entry.isDirectory
         if entry.isDirectory {
             guard entry.size == 0, entry.sha256 == nil else {
                 throw HMTransError.protocolError("目录树目录条目不应携带大小或哈希")
@@ -275,15 +300,24 @@ public func validateTreeManifest(_ manifest: TreeManifest, requiresHashes: Bool 
         guard entry.size >= 0 else {
             throw HMTransError.protocolError("目录树条目大小非法")
         }
-        if let digest = entry.sha256, !digest.isEmpty, digest.count != 64 {
+        if let digest = entry.sha256, !digest.isEmpty, !isValidHMTransSHA256(digest) {
             throw HMTransError.protocolError("目录树文件条目 SHA-256 格式非法")
         }
         if requiresHashes && (entry.sha256?.count ?? 0) != 64 {
             throw HMTransError.protocolError("目录树文件条目缺少 SHA-256")
         }
-        total += entry.size
-        guard total <= maxTreeTotalBytes else {
+        guard entry.size <= maxTreeTotalBytes - total else {
             throw HMTransError.protocolError("目录树总大小超过 512 GiB 上限")
+        }
+        total += entry.size
+    }
+    for key in seen.keys {
+        var prefix = ""
+        for part in key.split(separator: "/").dropLast() {
+            prefix = prefix.isEmpty ? String(part) : prefix + "/" + part
+            guard seen[prefix] != false else {
+                throw HMTransError.protocolError("目录树文件与子目录冲突")
+            }
         }
     }
 }

@@ -34,14 +34,14 @@ export interface FileMeta {
   signature?: string
   /**
    * 目录树清单的字节数与条目数。仅 payloadKind == "tree" 时出现。
-   * 故意不纳入 fileMetaAuthenticationText：旧版本计算认证文本时不包含这两个字段，
-   * 一旦加入就会让新版本发往旧版本的普通文件传输签名校验失败。
+   * 安全版本 2 将这些字段纳入 fileMetaAuthenticationText。
+   * 旧安全版本不能跨版本传输。
    */
   manifestSize?: number
   entryCount?: number
   /**
    * 目录树协议版本：1 = 清单内带哈希（tree-v1），2 = 结构清单 + 哈希尾帧（tree-v2）。
-   * 与 manifestSize/entryCount 一样不参与 fileMetaAuthenticationText。
+   * 安全版本 2 纳入 fileMetaAuthenticationText。
    */
   treeVersion?: number
   /** 发送端请求内容级去重（仅当接收端广播 tree-dedup-v1 能力）。 */
@@ -82,6 +82,7 @@ export interface ReceiveDecision {
   accepted: boolean
   reason?: string | null
   resumeOffset?: number
+  receiverProof?: string
 }
 
 /**
@@ -112,7 +113,7 @@ export interface PairingRequest {
   targetDeviceId: string
   targetFingerprint: string
   requestId: string
-  /** X.509 SubjectPublicKeyInfo DER 的 Base64，仅用于本次 X25519 临时协商。 */
+  /** 当前 SPAKE2 临时交换消息的 Base64。 */
   requesterPublicKey: string
   securityVersion: number
 }
@@ -125,6 +126,8 @@ export interface PairingChallenge {
   proof: string
   securityVersion: number
   reason?: string | null
+  issuedAt?: number
+  expiresAt?: number
 }
 
 export interface PairingConfirmation {
@@ -138,6 +141,8 @@ export interface PairingResponse {
   accepted: boolean
   reason?: string | null
   securityVersion: number
+  requestId?: string
+  proof?: string
 }
 
 /** 已配对设备主动通知对端撤销双方的本地信任关系。 */
@@ -153,21 +158,22 @@ export interface UnpairRequest {
   signature: string
 }
 
-export const LINK_WATCH_CAPABILITY: string = 'link-watch-v1'
+export const LINK_WATCH_CAPABILITY: string = 'link-watch-v2'
 
 /** 认证过的长连接保活帧。ACK 保留请求的身份、随机数与时间戳。 */
 export interface LinkWatchFrame {
-  type: 'link_watch' | 'link_watch_ack'
+  type: 'link_watch_open' | 'link_watch_challenge' | 'link_watch' | 'link_watch_ack'
   requesterDeviceId: string
   targetDeviceId: string
   requestId: string
   issuedAt: number
+  connectionNonce: string
   signature: string
 }
 
 export function linkWatchAuthenticationText(frame: LinkWatchFrame): string {
   return canonicalFields([frame.type, frame.requesterDeviceId, frame.targetDeviceId,
-    frame.requestId, String(frame.issuedAt)])
+    frame.requestId, String(frame.issuedAt), frame.connectionNonce])
 }
 
 export function supportsLinkWatch(device: DeviceInfo): boolean {
@@ -265,13 +271,20 @@ export function encodeJsonLine(value: object): string {
   return JSON.stringify(value) + '\n'
 }
 
-export function createReceiveDecision(accepted: boolean, reason?: string, resumeOffset?: number): ReceiveDecision {
+export function createReceiveDecision(accepted: boolean, reason?: string, resumeOffset?: number, receiverProof?: string): ReceiveDecision {
   return {
     type: 'receive_decision',
     accepted,
     reason: reason ?? null,
     resumeOffset,
+    receiverProof,
   }
+}
+
+export function receiveDecisionAuthenticationText(decision: ReceiveDecision, meta: FileMeta): string {
+  return canonicalFields([decision.type, `${decision.accepted}`, `${decision.resumeOffset ?? 0}`,
+    fileMetaAuthenticationText(meta), meta.signature ?? '', `${meta.manifestSize ?? -1}`,
+    `${meta.entryCount ?? -1}`, `${meta.treeVersion ?? 0}`, `${meta.dedupe ?? false}`])
 }
 
 export function createPairingRequest(
@@ -286,7 +299,7 @@ export function createPairingRequest(
   targetFingerprint: string,
   requestId: string,
   requesterPublicKey: string,
-  securityVersion: number = 1
+  securityVersion: number = 2
 ): PairingRequest {
   return {
     type: 'pairing_request',
@@ -307,12 +320,26 @@ export function createPairingRequest(
   }
 }
 
-export function createPairingResponse(accepted: boolean, reason?: string, securityVersion: number = 1): PairingResponse {
+export function pairingContext(request: PairingRequest): string {
+  return canonicalFields(['HMTrans-pairing-v2', request.app, request.version, `${request.securityVersion}`,
+    request.requestId, request.requesterDeviceId, request.requesterName, request.requesterPlatform,
+    request.requesterSystemVersion, request.requesterIP, `${request.requesterPort}`,
+    request.requesterFingerprint, request.targetDeviceId, request.targetFingerprint])
+}
+
+export function pairingTranscript(request: PairingRequest, responderMessage: string): string {
+  return canonicalFields([pairingContext(request), request.requesterPublicKey, responderMessage])
+}
+
+export function createPairingResponse(accepted: boolean, reason?: string, securityVersion: number = 2,
+  requestId?: string, proof?: string): PairingResponse {
   return {
     type: 'pairing_response',
     accepted,
     reason: reason ?? null,
     securityVersion,
+    requestId,
+    proof,
   }
 }
 
@@ -338,7 +365,8 @@ export function fileMetaAuthenticationText(meta: FileMeta): string {
     `${meta.chunkSize}`, `${meta.totalChunks}`, `${meta.resumeSupported ?? false}`,
     meta.sourceKind ?? '', meta.payloadKind ?? '', meta.sourceName ?? '', `${meta.sourceSize ?? -1}`,
     `${meta.sourceFileCount ?? -1}`, `${meta.authenticationVersion ?? 0}`,
-    meta.authenticationId ?? '', `${meta.issuedAt ?? 0}`,
+    meta.authenticationId ?? '', `${meta.issuedAt ?? 0}`, `${meta.manifestSize ?? -1}`,
+    `${meta.entryCount ?? -1}`, `${meta.treeVersion ?? 0}`, `${meta.dedupe ?? false}`,
   ])
 }
 

@@ -68,7 +68,12 @@ func parseOptions(_ args: [String]) throws -> Options {
         case "--fingerprint":
             options.fingerprint = try nextValue()
         case "--secret":
-            options.sharedSecret = try nextValue().lowercased()
+            throw HMTransError.usage("请使用 --secret-stdin；不要将密钥放入命令行参数")
+        case "--secret-stdin":
+            guard isatty(STDIN_FILENO) == 0, let value = readLine() else {
+                throw HMTransError.usage("请通过受保护的标准输入提供配对密钥")
+            }
+            options.sharedSecret = value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         case "-h", "--help":
             throw HMTransError.usage(usageText())
         default:
@@ -82,11 +87,11 @@ func parseOptions(_ args: [String]) throws -> Options {
         guard options.filePath != nil else { throw HMTransError.usage("send 需要 --file") }
         guard options.deviceId?.isEmpty == false else { throw HMTransError.usage("send 需要 --device-id") }
         guard options.fingerprint?.isEmpty == false else { throw HMTransError.usage("send 需要 --fingerprint") }
-        guard options.sharedSecret?.count == 64 else { throw HMTransError.usage("send 需要 64 位十六进制 --secret") }
+        guard options.sharedSecret?.range(of: "^[0-9a-f]{64}$", options: .regularExpression) != nil else { throw HMTransError.usage("send 需要 64 位十六进制密钥（--secret-stdin）") }
     } else if command != "receive" {
         throw HMTransError.usage("未知命令：\(command)")
-    } else if options.sharedSecret?.count != 64 {
-        throw HMTransError.usage("receive 需要 64 位十六进制 --secret")
+    } else if options.sharedSecret?.range(of: "^[0-9a-f]{64}$", options: .regularExpression) == nil {
+        throw HMTransError.usage("receive 需要 64 位十六进制密钥（--secret-stdin）")
     }
 
     return options
@@ -157,11 +162,11 @@ func usageText() -> String {
     HMTrans V0.3
 
     接收：
-      swift run hmtrans receive --secret <64位配对主密钥> [--port 51888] [--dir ~/Downloads/HMTrans]
+      swift run hmtrans receive --secret-stdin [--port 51888] [--dir ~/Downloads/HMTrans]
 
     发送：
       swift run hmtrans send --host 192.168.1.35 --file /path/to/file \
-        --device-id <本机设备ID> --fingerprint <本机身份指纹> --secret <64位配对主密钥> [--port 51888]
+        --device-id <本机设备ID> --fingerprint <本机身份指纹> --secret-stdin [--port 51888]
 
     图形端：
       swift run HMTransMac

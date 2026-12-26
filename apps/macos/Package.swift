@@ -1,5 +1,10 @@
 // swift-tools-version: 6.0
 import PackageDescription
+import Foundation
+
+let pairingLibraryPath = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+    .deletingLastPathComponent().deletingLastPathComponent()
+    .appendingPathComponent("pairing-core/target/release").path
 
 let package = Package(
     name: "HMTrans",
@@ -12,7 +17,14 @@ let package = Package(
     ],
     targets: [
         .target(
-            name: "HMTransCore",
+            name: "CHMTransPairing",
+            path: "Sources/CHMTransPairing",
+            publicHeadersPath: "include",
+            linkerSettings: [.unsafeFlags(["-L", pairingLibraryPath]),
+                             .linkedLibrary("hmtrans_pairing"), .linkedFramework("Security")]
+        ),
+        .target(
+            name: "HMTransCore", dependencies: ["CHMTransPairing"],
             path: "Sources/HMTransCore"
         ),
         .executableTarget(

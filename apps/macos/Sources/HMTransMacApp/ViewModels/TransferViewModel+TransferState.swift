@@ -129,7 +129,7 @@ extension TransferViewModel {
                 detail: transferProgressDetail(current: current, total: total, startedAt: Date()),
                 fileSize: meta.fileSize,
                 fileType: fileTypeLabel(meta.sourceName ?? meta.fileName),
-                deviceId: meta.senderDeviceId
+                deviceId: meta.senderDeviceId, wireTransferID: meta.transferId
             ))
         } else {
             updateCurrentTransfer(id: id, progress: progress, current: current, total: total)
@@ -155,7 +155,7 @@ extension TransferViewModel {
                 fileSize: meta.fileSize,
                 fileType: fileTypeLabel(meta.sourceName ?? savedName),
                 localPath: localURL?.path,
-                deviceId: meta.senderDeviceId
+                deviceId: meta.senderDeviceId, wireTransferID: meta.transferId
             ))
         }
         if let localURL, let index = currentTransfers.firstIndex(where: { $0.id == id }) {

@@ -45,6 +45,8 @@ class HashCache {
   private path: string
   private entries: Map<string, string> = new Map()
   private loaded: boolean = false
+  private dirty: boolean = false
+  private readonly maxEntries: number = 50000
 
   constructor(path: string) {
     this.path = path
@@ -54,9 +56,10 @@ class HashCache {
     if (this.loaded) return
     this.loaded = true
     try {
+      if (fs.statSync(this.path).size > 32 * 1024 * 1024) return
       const raw = fs.readTextSync(this.path)
       const list = JSON.parse(raw) as Array<HashCacheEntry>
-      for (let index = 0; index < list.length; index += 1) {
+      for (let index = Math.max(0, list.length - this.maxEntries); index < list.length; index += 1) {
         const item = list[index]
         if (item.key.length > 0 && item.sha256.length === 64) this.entries.set(item.key, item.sha256)
       }
@@ -73,7 +76,12 @@ class HashCache {
       const cached = this.entries.get(key)
       if (cached !== undefined) return cached
       const digest = await sha256FileAsync(uri)
+      if (this.entries.size >= this.maxEntries) {
+        const oldest = this.entries.keys().next()
+        if (!oldest.done) this.entries.delete(oldest.value)
+      }
       this.entries.set(key, digest)
+      this.dirty = true
       return digest
     } catch (_) {
       return await sha256FileAsync(uri)
@@ -81,12 +89,18 @@ class HashCache {
   }
 
   save(): void {
+    if (!this.dirty) return
     let file: fs.File | undefined
+    const temporary = this.path + ".tmp"
     try {
-      file = fs.openSync(this.path, fs.OpenMode.CREATE | fs.OpenMode.TRUNC | fs.OpenMode.READ_WRITE)
+      file = fs.openSync(temporary, fs.OpenMode.CREATE | fs.OpenMode.TRUNC | fs.OpenMode.READ_WRITE)
       const list: Array<HashCacheEntry> = []
       this.entries.forEach((sha256: string, key: string) => list.push({ key, sha256 }))
       fs.writeSync(file.fd, JSON.stringify(list))
+      fs.closeSync(file)
+      file = undefined
+      fs.renameSync(temporary, this.path)
+      this.dirty = false
     } catch (_) {
       // 缓存写入失败只影响下次优化，不影响本次传输。
     } finally {
@@ -422,7 +436,7 @@ export class ArchiveService {
       uri: stagingPath,
       originalUri: originalUri ?? stagingPath,
       displayName,
-      isArchive: fileType === '文件夹' || stagingPath.toLowerCase().endsWith('.zip'),
+      isArchive: fileType === '文件夹',
       fileSize: actualSize,
       fileType,
       stagingOwned: true,

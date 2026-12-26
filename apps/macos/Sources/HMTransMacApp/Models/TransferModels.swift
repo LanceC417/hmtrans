@@ -45,6 +45,7 @@ struct TransferListItem: Identifiable, Equatable, Codable, Sendable {
     var fileType: String
     var localPath: String?
     var deviceId: String?
+    var wireTransferID: String?
     var groupId: UUID?
     var errorCode: String?
     var confirmedOffset: Int64
@@ -69,6 +70,7 @@ struct TransferListItem: Identifiable, Equatable, Codable, Sendable {
         fileType: String = "",
         localPath: String? = nil,
         deviceId: String? = nil,
+        wireTransferID: String? = nil,
         groupId: UUID? = nil,
         errorCode: String? = nil,
         confirmedOffset: Int64 = 0,
@@ -87,6 +89,7 @@ struct TransferListItem: Identifiable, Equatable, Codable, Sendable {
         self.fileType = fileType
         self.localPath = localPath
         self.deviceId = deviceId
+        self.wireTransferID = wireTransferID
         self.groupId = groupId
         self.errorCode = errorCode
         self.confirmedOffset = confirmedOffset

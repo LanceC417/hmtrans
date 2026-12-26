@@ -689,15 +689,16 @@ struct Index {
 
   /**
    * 接收方显式确认配对：必须由页面内 Overlay 呈现，不能自动同意。
-   * 超时、关闭页面或新的请求到来都会以 denied/timeout 结束，且不会建立信任。
+   * 超时或关闭页面终止请求；已有确认弹窗时拒绝新请求，避免替换提示。
    */
   confirmPairing(deviceName: string, platform: string, fingerprintPrefix: string,
     timeoutMs: number): Promise<PairingConfirmationOutcome> {
     return new Promise<PairingConfirmationOutcome>((resolve: (outcome: PairingConfirmationOutcome) => void) => {
       this.runOnUi(() => {
         if (this.pairingConfirmResolver !== undefined) {
-          // 旧请求尚未确认就被新请求覆盖：旧请求按拒绝结束，避免对端无限等待。
-          this.finishPairingConfirmation('denied')
+          // 保留用户正在核对的原请求，拒绝后来的请求。
+          resolve('denied')
+          return
         }
         this.pairingConfirmResolver = resolve
         this.pairingConfirmDeviceName = deviceName
@@ -1084,6 +1085,9 @@ struct Index {
             TransferState.Waiting, nowText()))
           return
         }
+        if (item.direction === TransferDirection.Receiving && item.state === TransferState.Paused) {
+          this.transferService.pauseTransfer(item.id)
+        }
         restoredCurrent.push(item)
       })
       this.currentTransfers = restoredCurrent
@@ -1287,17 +1291,21 @@ struct Index {
     if (!deviceId || deviceId.length === 0 || !fingerprint || fingerprint.length === 0) {
       return
     }
-    if (this.trustedDeviceIds.indexOf(deviceId) < 0) {
-      this.trustedDeviceIds = this.trustedDeviceIds.concat([deviceId])
-    }
-    this.trustedFingerprints.set(deviceId, fingerprint)
-    if (sharedSecret && sharedSecret.length === 64 && /^[0-9a-fA-F]{64}$/.test(sharedSecret)) {
-      this.trustedSharedSecrets.set(deviceId, sharedSecret.toLowerCase())
-      this.trustedSecurityVersions.set(deviceId, HMTRANS_SECURITY_VERSION)
-    }
+    if (!sharedSecret || !/^[0-9a-fA-F]{64}$/.test(sharedSecret)) throw new Error('无效配对密钥')
+    const ids = this.trustedDeviceIds.indexOf(deviceId) < 0 ? this.trustedDeviceIds.concat([deviceId]) :
+      this.trustedDeviceIds.slice()
+    const fingerprints = new Map(this.trustedFingerprints)
+    const secrets = new Map(this.trustedSharedSecrets)
+    const versions = new Map(this.trustedSecurityVersions)
+    fingerprints.set(deviceId, fingerprint)
+    secrets.set(deviceId, sharedSecret.toLowerCase())
+    versions.set(deviceId, HMTRANS_SECURITY_VERSION)
     try {
-      await this.padPreferencesService.saveTrust(this.abilityContext(), this.trustedDeviceIds,
-        this.trustedFingerprints, this.trustedSharedSecrets, this.trustedSecurityVersions)
+      await this.padPreferencesService.saveTrust(this.abilityContext(), ids, fingerprints, secrets, versions)
+      this.trustedDeviceIds = ids
+      this.trustedFingerprints = fingerprints
+      this.trustedSharedSecrets = secrets
+      this.trustedSecurityVersions = versions
     } catch (err) {
       this.statusText = `配对信任保存失败：${errorText(err)}`
       throw new Error(errorText(err))

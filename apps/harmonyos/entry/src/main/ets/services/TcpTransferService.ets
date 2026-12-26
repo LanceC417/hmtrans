@@ -1,4 +1,5 @@
 import { common } from '@kit.AbilityKit'
+import { util, taskpool } from '@kit.ArkTS'
 import { fileIo as fs, statfs } from '@kit.CoreFileKit'
 import { zlib } from '@kit.BasicServicesKit'
 import { socket } from '@kit.NetworkKit'
@@ -74,6 +75,9 @@ import { toHex } from '../common/Bytes'
 import { ControlLineInbox } from './ControlLineInbox'
 import {
   authenticateFileMeta,
+  authenticatedReceiveDecision,
+  verifyReceiveDecision,
+  verifyFileMetaAuthentication,
   authenticateTreeEntry,
   createLinkWatchFrame,
   matchesLinkWatchAck,
@@ -82,6 +86,8 @@ import {
   HMTRANS_SECURITY_VERSION,
   PairingInitiatorSession,
   PairingResponderSession,
+  pairingResponseProof,
+  verifyPairingResponse,
 } from '../common/PairingSecurity'
 
 /** 目录树续传进度：记录已完整落盘并通过哈希校验的条目数。 */
@@ -113,7 +119,6 @@ const FIRST_CONTROL_FRAME_TIMEOUT_MS: number = 4000
 const LINK_WATCH_INTERVAL_MS: number = 2000
 const LINK_WATCH_ACK_TIMEOUT_MS: number = 1500
 const LINK_WATCH_SERVER_LEASE_MS: number = 3700
-const LINK_WATCH_FRESHNESS_MS: number = 15000
 // 对端发完最后一帧就会立刻断开：Mac 侧配对、解绑和校验回执都是 send 完即 return，
 // 由 defer 关闭连接，因此 close 常和最后一条 message 前后脚到达。若立即判定中断，
 // 正常结束会被误伤成失败（配对必现失败）。延后一拍让在途数据先被消费，真正的断线
@@ -128,6 +133,17 @@ const RECEIVE_DECISION_TIMEOUT_MS: number = 610 * 1000
 const PAIRING_CHALLENGE_TIMEOUT_MS: number = 190 * 1000
 const PAIRING_RESPONSE_TIMEOUT_MS: number = 190 * 1000
 const VERIFY_RESULT_TIMEOUT_MS: number = 10 * 60 * 1000
+const TREE_FLOW_WINDOW: number = 4 * 1024 * 1024
+function finalizeTimeout(bytes: number): number {
+  return Math.min(24 * 60 * 60 * 1000, Math.max(VERIFY_RESULT_TIMEOUT_MS, 300000 + Math.max(0, bytes) / (8 * 1024 * 1024) * 1000))
+}
+interface TreeFlowAck {
+  type: string
+  transferId: string
+  index: number
+  receivedBytes: number
+  verified: boolean
+}
 const TRANSFER_ACK_TIMEOUT_MS: number = 500
 const RECEIVE_IDLE_TIMEOUT_MS: number = 60 * 1000
 const STORAGE_SAFETY_MARGIN_BYTES: number = 64 * 1024 * 1024
@@ -232,10 +248,11 @@ interface MessageEnvelope {
 }
 
 class LineReader {
+  private decoder = util.TextDecoder.create('utf-8', { ignoreBOM: true, fatal: true })
   private buffer: string = ''
 
   append(data: ArrayBuffer): Array<string> {
-    this.buffer += arrayBufferToString(data)
+    this.buffer += this.decoder.decodeToString(new Uint8Array(data), { stream: true })
     if (this.buffer.length > MAX_CONTROL_LINE_CHARS && this.buffer.indexOf('\n') < 0) {
       this.buffer = ''
       throw new Error('控制帧超过 64 KiB 上限')
@@ -349,8 +366,56 @@ class PairingAttemptRecord {
   }
 }
 
+/** Native copying may take minutes; keep it off the UI/event loop.
+ * Stage cross-volume copies under a unique temporary sibling and rename once complete.
+ * A failed copy never removes the verified source or exposes a partial final name.
+ */
+@Concurrent
+function publishVerifiedPathTask(source: string, destination: string, temporary: string): void {
+  const remove = (path: string): void => {
+    const stat = fs.lstatSync(path)
+    if (stat.isSymbolicLink() || !stat.isDirectory()) { fs.unlinkSync(path); return }
+    fs.listFileSync(path).forEach((name: string) => remove(`${path}/${name}`))
+    fs.rmdirSync(path)
+  }
+  const copy = (src: string, dst: string): void => {
+    const stat = fs.lstatSync(src)
+    if (stat.isSymbolicLink()) throw new Error('发布目录包含符号链接')
+    if (stat.isDirectory()) {
+      fs.mkdirSync(dst)
+      fs.listFileSync(src).forEach((name: string) => copy(`${src}/${name}`, `${dst}/${name}`))
+    } else {
+      if (!stat.isFile()) throw new Error('不支持的文件类型')
+      fs.copyFileSync(src, dst)
+      if (fs.statSync(dst).size !== stat.size) throw new Error('文件复制长度校验失败')
+    }
+  }
+  let occupied = false
+  try { occupied = fs.accessSync(destination) } catch (err) { throw new Error(errorText(err)) }
+  if (occupied) throw new Error('目标名称已被占用')
+  try {
+    fs.renameSync(source, destination)
+    return
+  } catch (_) {}
+  let ownsTemporary = false
+  try {
+    if (fs.accessSync(temporary)) throw new Error('临时发布路径已存在')
+    ownsTemporary = true
+    copy(source, temporary)
+    if (fs.accessSync(destination)) throw new Error('目标名称已被占用')
+    fs.renameSync(temporary, destination)
+    ownsTemporary = false
+    // Destination is already complete. A cleanup failure must not falsify the receipt.
+    try { remove(source) } catch (_) {}
+  } catch (err) {
+    if (ownsTemporary) try { remove(temporary) } catch (_) {}
+    throw err instanceof Error ? err : new Error('跨文件系统发布失败')
+  }
+}
+
 export class TcpTransferService {
   private server?: socket.TCPSocketServer
+  private reservedPublishPaths: Set<string> = new Set()
   private activeConnections: Array<socket.TCPSocketConnection> = []
   private outgoingSessions: Map<string, TransferSessionControl> = new Map()
   private incomingConnections: Map<string, socket.TCPSocketConnection> = new Map()
@@ -359,6 +424,8 @@ export class TcpTransferService {
   /// 正在接收中的目录树任务：同一 transferId 只允许一个写入者，避免并发连接写坏同一目录。
   private activeTreeTransferIDs: Set<string> = new Set()
   private pairingAttempts: Map<string, PairingAttemptRecord> = new Map()
+  private globalPairingAttempts: Array<number> = []
+  private pairingInProgress: boolean = false
 
   public clearPairingAttempts(deviceId?: string): void {
     if (deviceId !== undefined) this.pairingAttempts.delete(deviceId)
@@ -366,7 +433,6 @@ export class TcpTransferService {
   }
   private zipSafetyService: ZipSafetyService = new ZipSafetyService()
   /** 本机设备 ID，用于应答 link_ping 与校验对端身份。由页面在启动接收服务前写入。 */
-  private lastWatchIssuedAt: Map<string, number> = new Map()
   private localDeviceId: string = ''
 
   setLocalDeviceId(deviceId: string): void {
@@ -376,6 +442,9 @@ export class TcpTransferService {
   public isPairingRateLimited(deviceId: string): boolean {
     const now = Date.now()
     const windowMs = 5 * 60 * 1000
+    this.globalPairingAttempts = this.globalPairingAttempts.filter((at: number) => now - at < windowMs)
+    if (this.pairingInProgress || this.globalPairingAttempts.length >= 8) return true
+    this.globalPairingAttempts.push(now)
     const maxAttempts = 5
     const record = this.pairingAttempts.get(deviceId)
     if (!record) {
@@ -478,6 +547,7 @@ export class TcpTransferService {
         'pairing_response_timeout', options?.isCancelled)
       const response = parseJsonLine<PairingResponse>(responseLine)
       if (response.type !== 'pairing_response') throw new Error('invalid_pairing_response')
+      verifyPairingResponse(response, session.request.requestId, answer.sharedSecret)
       return {
         response,
         sharedSecret: response.accepted && response.securityVersion === HMTRANS_SECURITY_VERSION ?
@@ -486,6 +556,7 @@ export class TcpTransferService {
     } catch (err) {
       throw new Error(`pairing_request_failed: ${errorText(err)}`)
     } finally {
+      session.abort()
       await client.close().catch(() => {})
     }
   }
@@ -586,7 +657,7 @@ export class TcpTransferService {
         'receive_decision_timeout')
       const decision = parseJsonLine<ReceiveDecision>(decisionLine)
       logFlow('TREE-DECISION', `transferId=${transferId}|accepted=${decision.accepted}|reason=${decision.reason ?? ''}|elapsed=${Date.now() - treeSendStartedAt}`)
-      if (decision.type !== 'receive_decision') throw new Error('invalid_receive_decision')
+      verifyReceiveDecision(decision, meta, options.sharedSecret)
       if (!decision.accepted) {
         const reason = humanizeReceiveRejection(decision.reason ?? '')
         callbacks.onStatus(`接收方拒绝：${reason}`)
@@ -597,7 +668,7 @@ export class TcpTransferService {
       await client.send({ data: manifestBytes })
       logFlow('TREE-MANIFEST-SENT', `transferId=${transferId}|bytes=${manifestBytes.byteLength}|elapsed=${Date.now() - treeSendStartedAt}`)
 
-      const ackLine = await withTimeout(inbox.nextLine(), CONTROL_RESPONSE_TIMEOUT_MS,
+      const ackLine = await withTimeout(inbox.nextLine(), finalizeTimeout(meta.fileSize),
         'tree_manifest_ack_timeout')
       const ack = parseTreeManifestAck(ackLine)
       logFlow('TREE-MANIFEST-ACK', `transferId=${transferId}|accepted=${ack.accepted}|reason=${ack.reason ?? ''}|elapsed=${Date.now() - treeSendStartedAt}`)
@@ -620,7 +691,7 @@ export class TcpTransferService {
         callbacks.onStatus('正在比对 Mac 上已有的文件')
         const candidates: Map<number, string> = new Map<number, string>()
         while (true) {
-          const candidateLine = await withTimeout(inbox.nextLine(), VERIFY_RESULT_TIMEOUT_MS,
+          const candidateLine = await withTimeout(inbox.nextLine(), finalizeTimeout(meta.fileSize),
             'tree_dup_candidates_timeout')
           const frame = parseTreeDupCandidates(candidateLine)
           if (frame.transferId !== meta.transferId) throw new Error('目录树去重候选任务不匹配')
@@ -662,7 +733,7 @@ export class TcpTransferService {
             })
           }
         }
-        const readyLine = await withTimeout(inbox.nextLine(), VERIFY_RESULT_TIMEOUT_MS, 'tree_dup_ready_timeout')
+        const readyLine = await withTimeout(inbox.nextLine(), finalizeTimeout(meta.fileSize), 'tree_dup_ready_timeout')
         const ready = parseTreeDupReady(readyLine)
         if (ready.transferId !== meta.transferId) throw new Error('目录树去重确认任务不匹配')
         ready.accepted.forEach((index: number) => { skipIndices.add(index) })
@@ -758,7 +829,7 @@ export class TcpTransferService {
       callbacks.onVerifying?.()
       callbacks.onStatus('正在等待 Mac 校验结果')
       logFlow('TREE-VERIFYING', `transferId=${transferId}|elapsed=${Date.now() - treeSendStartedAt}`)
-      const resultLine = await withTimeout(inbox.nextLine(), VERIFY_RESULT_TIMEOUT_MS, 'transfer_verify_timeout')
+      const resultLine = await withTimeout(inbox.nextLine(), finalizeTimeout(meta.fileSize), 'transfer_verify_timeout')
       const result = parseJsonLine<TransferResult>(resultLine)
       logFlow('TREE-RESULT-LINE', `transferId=${transferId}|resultType=${result.type}|resultTransferId=${result.transferId}|matches=${result.transferId === meta.transferId}|elapsed=${Date.now() - treeSendStartedAt}`)
       if (result.transferId !== meta.transferId) {
@@ -876,7 +947,7 @@ export class TcpTransferService {
         'receive_decision_timeout')
       const decision = parseJsonLine<ReceiveDecision>(decisionLine)
       logFlow('FILE-DECISION', `transferId=${transferId ?? ''}|accepted=${decision.accepted}|reason=${decision.reason ?? ''}|resumeOffset=${decision.resumeOffset ?? 0}|elapsed=${Date.now() - fileSendStartedAt}`)
-      if (decision.type !== 'receive_decision') throw new Error('invalid_receive_decision')
+      verifyReceiveDecision(decision, meta, options.sharedSecret)
 
       if (!decision.accepted) {
         const reason = humanizeReceiveRejection(decision.reason ?? '')
@@ -919,7 +990,7 @@ export class TcpTransferService {
       callbacks.onVerifying?.()
       callbacks.onStatus('正在等待 Mac 校验结果')
       logFlow('FILE-VERIFYING', `transferId=${transferId ?? ''}|elapsed=${Date.now() - fileSendStartedAt}`)
-      const resultLine = await withTimeout(inbox.nextLine(), VERIFY_RESULT_TIMEOUT_MS, 'transfer_verify_timeout')
+      const resultLine = await withTimeout(inbox.nextLine(), finalizeTimeout(meta.fileSize), 'transfer_verify_timeout')
       const result = parseJsonLine<TransferResult>(resultLine)
       logFlow('FILE-RESULT-LINE', `transferId=${transferId ?? ''}|resultType=${result.type}|resultTransferId=${result.transferId}|matches=${result.transferId === meta.transferId}|elapsed=${Date.now() - fileSendStartedAt}`)
 
@@ -999,9 +1070,12 @@ export class TcpTransferService {
     client.on('message', (info: socket.SocketMessageInfo) => inbox.append(info.message))
     client.on('error', () => finish(false))
     client.on('close', () => finish(false))
+    let nonce = 'open'
+    let sequence = 0
     const ping = async (): Promise<void> => {
       if (finished) return
-      const request = createLinkWatchFrame(requesterDeviceId, targetDeviceId, secret)
+      if (nonce !== 'open') sequence += 1
+      const request = createLinkWatchFrame(requesterDeviceId, targetDeviceId, secret, nonce, sequence)
       const exchange = async (): Promise<string> => {
         await client.send({ data: encodeJsonLine(request) })
         return await inbox.nextLine()
@@ -1009,6 +1083,16 @@ export class TcpTransferService {
       const line = await withTimeout(exchange(), LINK_WATCH_ACK_TIMEOUT_MS, 'link_watch_ack_timeout')
       if (finished) return
       const ack = parseJsonLine<LinkWatchFrame>(line)
+      if (nonce === 'open') {
+        if (ack.type !== 'link_watch_challenge' || ack.requestId !== request.requestId ||
+          ack.requesterDeviceId !== requesterDeviceId || ack.targetDeviceId !== targetDeviceId ||
+          ack.issuedAt !== 0 || ack.connectionNonce === 'open' || !verifyLinkWatchFrame(ack, secret)) {
+          throw new Error('link_watch_challenge_invalid')
+        }
+        nonce = ack.connectionNonce
+        await ping()
+        return
+      }
       if (!matchesLinkWatchAck(ack, request, secret)) throw new Error('link_watch_ack_invalid')
       confirmed = true
       callbacks.onConfirmed()
@@ -1053,6 +1137,8 @@ export class TcpTransferService {
       this.activeConnections.push(connection)
       const reader = new LineReader()
       let meta: FileMeta | undefined
+      let incomingAuthenticated = false
+      let registeredIncoming = false
       let pairingRequest: PairingRequest | undefined
       let pairingResponder: PairingResponderSession | undefined
       let targetPath = ''
@@ -1065,9 +1151,13 @@ export class TcpTransferService {
       let lastProgressAt = 0
       let activityStarted = false
       let connectionFinished = false
+      let pairingSlotOwned = false
       let idleTimer: number | undefined
       let treeQueue: TreeByteQueue | undefined
       let watchPeer = ''
+      let watchNonce = ''
+      let watchRequester = ''
+      let watchSequence = 0
       let firstControlFrameRead = false
       let watchProtocol = false
 
@@ -1075,6 +1165,10 @@ export class TcpTransferService {
       const finishConnection = async (): Promise<void> => {
         if (connectionFinished) return
         connectionFinished = true
+        if (pairingSlotOwned) {
+          this.pairingInProgress = false
+          pairingSlotOwned = false
+        }
         if (watchPeer.length > 0) {
           watchPeers.delete(watchPeer)
           callbacks.onLinkWatchPresence?.(watchPeer, false)
@@ -1092,7 +1186,9 @@ export class TcpTransferService {
           try { fs.closeSync(targetFile) } catch (_) {}
           targetFile = undefined
         }
-        if (meta) this.incomingConnections.delete(meta.transferId)
+        if (meta && registeredIncoming && this.incomingConnections.get(meta.transferId) === connection) {
+          this.incomingConnections.delete(meta.transferId)
+        }
         if (activityStarted) {
           callbacks.onTransferActivity?.(false)
           activityStarted = false
@@ -1103,7 +1199,7 @@ export class TcpTransferService {
       /** 静默对端也必须释放资源；中断保留私有分片，供相同任务 ID 续传。 */
       const interruptConnection = async (reason: string): Promise<void> => {
         if (connectionFinished) return
-        if (meta && !this.pausedIncomingTransferIDs.has(meta.transferId) &&
+        if (meta && incomingAuthenticated && registeredIncoming && !this.pausedIncomingTransferIDs.has(meta.transferId) &&
           !this.cancelledIncomingTransferIDs.has(meta.transferId)) {
           callbacks.onInterrupted?.(meta, reason)
           callbacks.onStatus(`接收中断，已保留断点：${meta.fileName}`)
@@ -1130,6 +1226,7 @@ export class TcpTransferService {
       const finalizeIncoming = async (): Promise<void> => {
         if (!meta || !targetFile || received < meta.fileSize) return
         const finalMeta = meta
+        resetIdleTimer(finalizeTimeout(finalMeta.fileSize))
         fs.closeSync(targetFile)
         targetFile = undefined
         if (receiveRecorder) {
@@ -1187,7 +1284,7 @@ export class TcpTransferService {
       connection.on('message', (info: socket.SocketMessageInfo) => {
         // 树模式下分片直接入队，由独立协程按声明长度精确读取。
         if (treeQueue) {
-          resetIdleTimer()
+          resetIdleTimer(finalizeTimeout(meta?.fileSize ?? 0))
           treeQueue.push(info.message)
           return
         }
@@ -1202,40 +1299,42 @@ export class TcpTransferService {
             }
 
             const envelope = parseJsonLine<MessageEnvelope>(lines[0])
-            if (watchPeer.length > 0 || envelope.type === 'link_watch') {
+            if (watchProtocol || envelope.type === 'link_watch_open') {
               watchProtocol = true
-              // 一条连接只允许固定已配对身份的递增心跳。错误帧不得续期。
               for (const line of lines) {
                 if (line.length > 2048) throw new Error('link_watch_frame_too_large')
                 const request = parseJsonLine<LinkWatchFrame>(line)
-                if (!request || request.type !== 'link_watch' ||
-                  typeof request.requesterDeviceId !== 'string' || request.requesterDeviceId.length > 128 ||
-                  request.targetDeviceId !== this.localDeviceId ||
-                  (watchPeer.length > 0 && request.requesterDeviceId !== watchPeer) ||
+                if (!request || request.targetDeviceId !== this.localDeviceId ||
+                  (watchRequester.length > 0 && request.requesterDeviceId !== watchRequester) ||
                   pairingRequest !== undefined) throw new Error('link_watch_identity_invalid')
                 const secret = callbacks.linkWatchSecret?.(request.requesterDeviceId)
-                const now = Date.now()
-                if (!secret || !verifyLinkWatchFrame(request, secret, now)) throw new Error('link_watch_authentication_failed')
-                this.lastWatchIssuedAt.forEach((issuedAt: number, peerId: string) => {
-                  if (now - issuedAt > LINK_WATCH_FRESHNESS_MS) this.lastWatchIssuedAt.delete(peerId)
-                })
-                if (request.issuedAt <= (this.lastWatchIssuedAt.get(request.requesterDeviceId) ?? 0)) {
-                  throw new Error('link_watch_replay')
+                if (!secret || !verifyLinkWatchFrame(request, secret)) throw new Error('link_watch_authentication_failed')
+                if (!watchNonce.length) {
+                  if (request.type !== 'link_watch_open' || request.connectionNonce !== 'open' || request.issuedAt !== 0)
+                    throw new Error('link_watch_open_invalid')
+                  watchRequester = request.requesterDeviceId
+                  watchNonce = util.generateRandomUUID(false).toLowerCase()
+                  const response = signLinkWatchFrame('link_watch_challenge', watchRequester, request.targetDeviceId,
+                    request.requestId, 0, secret, watchNonce)
+                  await connection.send({ data: encodeJsonLine(response) })
+                  resetIdleTimer(LINK_WATCH_SERVER_LEASE_MS)
+                  continue
                 }
-                const firstWatchFrame = watchPeer.length === 0
+                if (request.type !== 'link_watch' || request.connectionNonce !== watchNonce ||
+                  request.issuedAt <= watchSequence) throw new Error('link_watch_replay')
+                watchSequence = request.issuedAt
+                const firstWatchFrame = !watchPeer.length
                 if (firstWatchFrame) {
-                  if (watchPeers.size >= MAX_INCOMING_WATCHES || watchPeers.has(request.requesterDeviceId)) {
+                  if (watchPeers.size >= MAX_INCOMING_WATCHES || watchPeers.has(request.requesterDeviceId))
                     throw new Error('link_watch_capacity')
-                  }
                   watchPeer = request.requesterDeviceId
                   watchPeers.add(watchPeer)
                 }
-                this.lastWatchIssuedAt.set(watchPeer, request.issuedAt)
                 resetIdleTimer(LINK_WATCH_SERVER_LEASE_MS)
                 const ack = signLinkWatchFrame('link_watch_ack', request.requesterDeviceId,
-                  request.targetDeviceId, request.requestId, request.issuedAt, secret)
-                await withTimeout(connection.send({ data: encodeJsonLine(ack) }),
-                  LINK_WATCH_ACK_TIMEOUT_MS, 'link_watch_ack_send_timeout')
+                  request.targetDeviceId, request.requestId, request.issuedAt, secret, watchNonce)
+                await withTimeout(connection.send({ data: encodeJsonLine(ack) }), LINK_WATCH_ACK_TIMEOUT_MS,
+                  'link_watch_ack_send_timeout')
                 if (firstWatchFrame && !connectionFinished) callbacks.onLinkWatchPresence?.(watchPeer, true)
               }
               return
@@ -1273,7 +1372,8 @@ export class TcpTransferService {
                 data: encodeJsonLine(createPairingResponse(
                   accepted,
                   accepted ? undefined : 'invalid_pairing_code',
-                  HMTRANS_SECURITY_VERSION,
+                  HMTRANS_SECURITY_VERSION, pairingRequest.requestId,
+                  accepted ? pairingResponseProof(pairingResponder.sharedSecret, pairingRequest.requestId) : undefined,
                 )),
               })
               await finishConnection()
@@ -1300,7 +1400,12 @@ export class TcpTransferService {
                 await finishConnection()
                 return
               }
+              if (compatible) {
+                this.pairingInProgress = true
+                pairingSlotOwned = true
+              }
               const code = compatible ? await callbacks.onPairingCode(request) : undefined
+              if (connectionFinished) return
               if (!compatible || code === undefined) {
                 const challenge: PairingChallenge = {
                   type: 'pairing_challenge',
@@ -1385,6 +1490,21 @@ export class TcpTransferService {
               await finishConnection()
               return
             }
+            const incomingSecret = callbacks.linkWatchSecret?.(meta.senderDeviceId ?? '')
+            if (!incomingSecret || !verifyFileMetaAuthentication(meta, incomingSecret)) {
+              meta = undefined
+              await connection.send({ data: encodeJsonLine(createReceiveDecision(false, 'identity_mismatch')) })
+              await finishConnection()
+              return
+            }
+            if (this.incomingConnections.has(meta.transferId)) {
+              await connection.send({ data: encodeJsonLine(createReceiveDecision(false, 'already_receiving')) })
+              await finishConnection()
+              return
+            }
+            incomingAuthenticated = true
+            this.incomingConnections.set(meta.transferId, connection)
+            registeredIncoming = true
             if (this.pausedIncomingTransferIDs.has(meta.transferId) ||
               this.cancelledIncomingTransferIDs.has(meta.transferId)) {
               const reason = this.pausedIncomingTransferIDs.has(meta.transferId) ? 'receiver_paused' : 'receiver_cancelled'
@@ -1403,7 +1523,9 @@ export class TcpTransferService {
               await finishConnection()
               return
             }
+            resetIdleTimer(600000)
             const accepted = await callbacks.onIncoming(meta)
+            if (connectionFinished) return
             if (!accepted) {
               await connection.send({ data: encodeJsonLine(createReceiveDecision(false, 'user_rejected')) })
               await finishConnection()
@@ -1435,7 +1557,8 @@ export class TcpTransferService {
               this.activeTreeTransferIDs.add(treeMeta.transferId)
               const queue = new TreeByteQueue()
               treeQueue = queue
-              await connection.send({ data: encodeJsonLine(createReceiveDecision(true, undefined, 0)) })
+              resetIdleTimer(finalizeTimeout(treeMeta.fileSize))
+              await connection.send({ data: encodeJsonLine(authenticatedReceiveDecision(treeMeta, 0, callbacks.linkWatchSecret?.(treeMeta.senderDeviceId ?? ''))) })
               this.incomingConnections.set(treeMeta.transferId, connection)
               callbacks.onTransferActivity?.(true)
               activityStarted = true
@@ -1530,7 +1653,7 @@ export class TcpTransferService {
             this.incomingConnections.set(meta.transferId, connection)
             callbacks.onTransferActivity?.(true)
             activityStarted = true
-            await connection.send({ data: encodeJsonLine(createReceiveDecision(true, undefined, resumeOffset)) })
+            await connection.send({ data: encodeJsonLine(authenticatedReceiveDecision(meta, resumeOffset, callbacks.linkWatchSecret?.(meta.senderDeviceId ?? ''))) })
             reportReceiveProgress()
             callbacks.onStatus(`接收中：${safeName}`)
             await finalizeIncoming()
@@ -1571,7 +1694,7 @@ export class TcpTransferService {
               errorDetail.indexOf('errno:28') >= 0 || errorDetail.indexOf('code:28') >= 0
             const failureReason = storageFull ? 'insufficient_space' : `receive_exception:${errorDetail}`
             callbacks.onStatus(storageFull ? '接收失败：存储空间不足，请清理空间后继续' : `接收错误：${errorDetail}`)
-            if (meta) {
+            if (meta && incomingAuthenticated && registeredIncoming) {
               await connection.send({
                 data: encodeJsonLine(createTransferResult(meta.transferId, null, failureReason)),
               }).catch(() => {})
@@ -1726,7 +1849,7 @@ export class TcpTransferService {
         const manifestFile = fs.openSync(manifestPath, fs.OpenMode.CREATE | fs.OpenMode.TRUNC | fs.OpenMode.READ_WRITE)
         try { fs.writeSync(manifestFile.fd, manifestText) } finally { fs.closeSync(manifestFile) }
       } catch (_) {}
-      await connection.send({ data: encodeJsonLine(encodeTreeManifestAck(meta.transferId, true, undefined, verifiedIndex)) })
+      await connection.send({ data: encodeJsonLine(encodeTreeManifestAck(meta.transferId, true, undefined, verifiedIndex, TREE_FLOW_WINDOW)) })
 
       let completed = verifiedIndex
       let receivedBytes = 0
@@ -1756,6 +1879,10 @@ export class TcpTransferService {
           const base = receivedBytes
           await this.writeEntryBytes(queue, destination, entry.size, (current: number) => {
             reportTreeProgress(base + current)
+          }, async (current: number) => {
+            const credit: TreeFlowAck = {type: 'tree_flow_ack', transferId: meta.transferId,
+              index, receivedBytes: current, verified: false}
+            await connection.send({ data: encodeJsonLine(credit) })
           })
           const actual = await sha256FileAsync(destination)
           if (actual !== entry.sha256) {
@@ -1763,6 +1890,9 @@ export class TcpTransferService {
           }
           receivedBytes += entry.size
           reportTreeProgress(receivedBytes)
+          const credit: TreeFlowAck = {type: 'tree_flow_ack', transferId: meta.transferId,
+            index, receivedBytes: entry.size, verified: true}
+          await connection.send({ data: encodeJsonLine(credit) })
         }
         completed = index + 1
         this.saveTreeProgress(progressPath, meta.sha256, completed)
@@ -1770,7 +1900,7 @@ export class TcpTransferService {
 
       // 全部条目校验通过后才整体发布，用户不会看到半成品目录。
       const destination = this.availableDestination(receiveDirectory, safeReceiveFileName(manifest.rootName))
-      this.movePathSafely(treeRoot, destination)
+      await this.movePathSafely(treeRoot, destination)
       try { fs.unlinkSync(manifestPath) } catch (_) {}
       try { fs.unlinkSync(progressPath) } catch (_) {}
       await connection.send({ data: encodeJsonLine(createTransferResult(meta.transferId, meta.sha256)) })
@@ -1795,13 +1925,14 @@ export class TcpTransferService {
 
   /** 把一个条目的字节写入目标文件，按声明长度精确落盘。 */
   private async writeEntryBytes(queue: TreeByteQueue, destination: string, size: number,
-    onProgress: (current: number) => void): Promise<void> {
+    onProgress: (current: number) => void, onCredit: (current: number) => Promise<void>): Promise<void> {
     try {
       const file = fs.openSync(destination, fs.OpenMode.CREATE | fs.OpenMode.TRUNC | fs.OpenMode.WRITE_ONLY)
       let written = 0
       try {
         while (written < size) {
-          const chunk = await queue.next(size - written)
+          const untilCredit = TREE_FLOW_WINDOW - written % TREE_FLOW_WINDOW
+          const chunk = await queue.next(Math.min(size - written, untilCredit))
           if (chunk === undefined) throw new Error('目录树条目读取中断')
           // 官方文档规定 writeSync 返回实际写入长度且可能小于请求长度，必须按返回值补写剩余字节。
           let piece: ArrayBuffer = chunk
@@ -1814,6 +1945,7 @@ export class TcpTransferService {
           }
           written += chunk.byteLength
           onProgress(written)
+          if (written < size && written % TREE_FLOW_WINDOW === 0) await onCredit(written)
         }
       } finally {
         try { fs.closeSync(file) } catch (_) {}
@@ -1894,8 +2026,8 @@ export class TcpTransferService {
 
   private removeRecursively(path: string): void {
     try {
-      const stat = fs.statSync(path)
-      if (!stat.isDirectory()) {
+      const stat = fs.lstatSync(path)
+      if (stat.isSymbolicLink() || !stat.isDirectory()) {
         fs.unlinkSync(path)
         return
       }
@@ -1906,42 +2038,14 @@ export class TcpTransferService {
     } catch (_) {}
   }
 
-  /** 私有暂存与公共下载目录属于不同文件系统，rename 会抛 Cross-device link，需回退为复制后删除。 */
-  private movePathSafely(source: string, destination: string): void {
+  private async movePathSafely(source: string, destination: string): Promise<void> {
+    const temporary = `${destination}.hmtrans-${util.generateRandomUUID(false)}.partial`
     try {
-      fs.renameSync(source, destination)
-      return
+      await taskpool.execute(publishVerifiedPathTask, source, destination, temporary)
     } catch (err) {
-      logWarn('MOVE-RENAME-FALLBACK', `dest=${basenameForLog(destination)}|error=${errorText(err)}`)
-    }
-    try {
-      const stat = fs.statSync(source)
-      if (stat.isDirectory()) {
-        this.copyDirectoryRecursively(source, destination)
-        this.removeRecursively(source)
-      } else {
-        fs.copyFileSync(source, destination)
-        fs.unlinkSync(source)
-      }
-    } catch (err) {
-      throw err instanceof Error ? err : new Error(`跨文件系统发布失败：${errorText(err)}`)
-    }
-  }
-
-  private copyDirectoryRecursively(source: string, destination: string): void {
-    try {
-      fs.mkdirSync(destination, true)
-      fs.listFileSync(source).forEach((name: string) => {
-        const childSource = `${source}/${name}`
-        const childDestination = `${destination}/${name}`
-        if (fs.statSync(childSource).isDirectory()) {
-          this.copyDirectoryRecursively(childSource, childDestination)
-        } else {
-          fs.copyFileSync(childSource, childDestination)
-        }
-      })
-    } catch (err) {
-      throw err instanceof Error ? err : new Error(`目录复制失败: ${errorText(err)}`)
+      throw new Error(errorText(err))
+    } finally {
+      this.reservedPublishPaths.delete(destination)
     }
   }
 
@@ -1951,7 +2055,7 @@ export class TcpTransferService {
     try {
       if (meta.sourceKind !== 'folder' || meta.payloadKind !== 'zip') {
         const destination = this.availableDestination(receiveDirectory, safeReceiveFileName(meta.fileName))
-        this.movePathSafely(payloadPath, destination)
+        await this.movePathSafely(payloadPath, destination)
         return destination
       }
 
@@ -1972,16 +2076,16 @@ export class TcpTransferService {
       if (children.length === 1) {
         const childPath = `${unpackRoot}/${children[0]}`
         if (fs.statSync(childPath).isDirectory()) {
-          this.movePathSafely(childPath, destination)
+          await this.movePathSafely(childPath, destination)
           try {
             fs.rmdirSync(unpackRoot)
           } catch (_) {
           }
         } else {
-          this.movePathSafely(unpackRoot, destination)
+          await this.movePathSafely(unpackRoot, destination)
         }
       } else {
-        fs.renameSync(unpackRoot, destination)
+        await this.movePathSafely(unpackRoot, destination)
       }
       fs.unlinkSync(payloadPath)
       return destination
@@ -1998,13 +2102,14 @@ export class TcpTransferService {
     const extension = hasExtension ? fileName.substring(dotIndex) : ''
     let index = 1
     while (true) {
-      try {
-        fs.statSync(candidate)
-        candidate = `${directory}/${stem}-${index}${extension}`
-        index += 1
-      } catch (_) {
+      let occupied = false
+      try { occupied = fs.accessSync(candidate) } catch (err) { throw new Error(errorText(err)) }
+      if (!this.reservedPublishPaths.has(candidate) && !occupied) {
+        this.reservedPublishPaths.add(candidate)
         return candidate
       }
+      candidate = `${directory}/${stem}-${index}${extension}`
+      index += 1
     }
   }
 }

@@ -98,10 +98,14 @@ func publishReceivedPayload(
 /// 先尝试同卷 rename（原子）；跨卷时复制到目标目录内的隐藏临时名，fsync 后
 /// 再 rename 到最终名。任何时刻最终文件名要么不存在，要么就是完整内容。
 func atomicPublish(source: URL, destination: URL) throws {
+    try applyReceivedQuarantine(source)
     let parent = destination.deletingLastPathComponent()
     try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
     do {
-        try FileManager.default.moveItem(at: source, to: destination)
+        guard sameVolume(source, parent) else { throw HMTransError.system("跨卷发布") }
+        guard renamex_np(source.path, destination.path, UInt32(RENAME_EXCL)) == 0 else {
+            throw HMTransError.system("目标文件原子发布失败")
+        }
         try? fsyncDirectory(parent)
         return
     } catch let moveError {
@@ -115,12 +119,38 @@ func atomicPublish(source: URL, destination: URL) throws {
             guard !FileManager.default.fileExists(atPath: destination.path) else {
                 throw HMTransError.system("目标文件已存在：\(destination.lastPathComponent)")
             }
-            try FileManager.default.moveItem(at: temporary, to: destination)
+            try applyReceivedQuarantine(temporary)
+            guard renamex_np(temporary.path, destination.path, UInt32(RENAME_EXCL)) == 0 else {
+                throw HMTransError.system("目标文件原子发布失败")
+            }
             try? fsyncDirectory(parent)
             try? FileManager.default.removeItem(at: source)
         } catch {
             try? FileManager.default.removeItem(at: temporary)
             throw moveError
+        }
+    }
+}
+
+/// Preserve Gatekeeper protections on all received objects; do not follow symbolic links.
+func applyReceivedQuarantine(_ url: URL) throws {
+    let values = try url.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+    guard values.isSymbolicLink != true else { throw HMTransError.protocolError("拒绝发布符号链接") }
+    let key = "com.apple.quarantine"
+    if getxattr(url.path, key, nil, 0, 0, XATTR_NOFOLLOW) < 0 {
+        let marker = "0081;\(String(Int(Date().timeIntervalSince1970), radix: 16));HMTrans;"
+        let bytes = Array(marker.utf8)
+        let result = bytes.withUnsafeBytes {
+            setxattr(url.path, key, $0.baseAddress, $0.count, 0, XATTR_NOFOLLOW)
+        }
+        // Filesystems without extended attributes cannot provide Gatekeeper metadata.
+        if result != 0 && errno != ENOTSUP {
+            throw HMTransError.system("无法为接收文件设置隔离属性")
+        }
+    }
+    if values.isDirectory == true {
+        for child in try FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: nil) {
+            try applyReceivedQuarantine(child)
         }
     }
 }

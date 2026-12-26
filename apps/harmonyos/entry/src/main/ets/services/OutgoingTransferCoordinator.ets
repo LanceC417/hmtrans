@@ -79,6 +79,8 @@ export class OutgoingTransferCoordinator {
     this.archiveService = archiveService
   }
 
+  hasSession(transferId: string): boolean { return this.queuedControls.has(transferId) }
+
   pause(transferId: string): void {
     this.queuedControls.get(transferId)?.pause()
     this.transferService.pauseTransfer(transferId)

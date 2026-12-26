@@ -1,0 +1,6 @@
+{
+  "name": "libhmtrans_pairing.so",
+  "types": "./Index.d.ts",
+  "version": "0.1.0",
+  "description": "HMTrans shared SPAKE2 pairing bridge"
+}

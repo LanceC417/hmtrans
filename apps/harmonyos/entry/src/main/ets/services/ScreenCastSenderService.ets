@@ -13,6 +13,7 @@ import {
   CastMessageType,
   CastPacketFlags,
   ScreenCastCipher,
+  signCastHello,
   buildCastHeader,
   castPacket,
   concatBuffers,
@@ -138,6 +139,7 @@ export class ScreenCastSenderService {
   private callbacks?: ScreenCastSenderCallbacks
   private target?: ScreenCastTarget
   private cipher?: ScreenCastCipher
+  private receiveCipher?: ScreenCastCipher
   private sessionId: string = ''
   private connectionId: string = ''
   private sequence: number = 1
@@ -204,6 +206,7 @@ export class ScreenCastSenderService {
       this.captureOptions = captureOptions(target.resolution, target.frameRate)
       this.connectionId = ''
       this.cipher = undefined
+      this.receiveCipher = undefined
       this.sequence = 1
       this.queue = []
       this.queuedBytes = 0
@@ -306,7 +309,7 @@ export class ScreenCastSenderService {
       this.client = client
       // 每次 TCP 建连（包括自动重连）都使用新的上下文密钥，旧连接密文不能在新连接重放。
       this.connectionId = util.generateRandomUUID(false)
-      this.cipher = new ScreenCastCipher(target.sharedSecret, `${this.sessionId}|${this.connectionId}`)
+      this.receiveCipher = new ScreenCastCipher(target.sharedSecret, `${this.sessionId}|${this.connectionId}`, 'screen-cast-ack-v2')
       const hello: CastHello = {
         app: 'HMTrans', protocol: CAST_PROTOCOL_VERSION, deviceId: target.localDeviceId,
         deviceName: target.localDeviceName, identityFingerprint: target.localFingerprint,
@@ -314,6 +317,7 @@ export class ScreenCastSenderService {
         codec: 'h264-annexb', width: this.captureOptions.width,
         height: this.captureOptions.height, frameRate: this.captureOptions.frameRate,
       }
+      hello.proof = signCastHello(hello, target.sharedSecret)
       await client.send({ data: castPacket(CastMessageType.HELLO, CastPacketFlags.NONE, encodeCastJson(hello), 0, 0) })
       const response = await withTimeout(ackPromise, ACK_TIMEOUT_MS, 'Mac 未响应投屏请求')
       if (this.stopped || this.sessionId !== sessionId || this.client !== client) return
@@ -366,7 +370,9 @@ export class ScreenCastSenderService {
             if (!acknowledged) {
               if (header.type !== CastMessageType.ACK) throw new Error('Mac 返回了无效投屏响应')
               acknowledged = true
-              this.decodeAck(header.flags, headerData, payload).then(resolve).catch(reject)
+              const task = this.decodeAck(client, header.flags, headerData, payload)
+              this.controlTail = task.then(() => {})
+              task.then(resolve).catch(reject)
             } else {
               this.controlTail = this.controlTail.then(() =>
                 this.handleMacPacket(client, header.type, header.flags, headerData, payload)).catch((err: Error) => {
@@ -382,11 +388,19 @@ export class ScreenCastSenderService {
   }
 
   /** 接受响应必须由已配对密钥认证；明文只允许携带拒绝原因。 */
-  private async decodeAck(flags: number, header: ArrayBuffer, payload: ArrayBuffer): Promise<ReceivedCastAck> {
+  private async decodeAck(client: socket.TCPSocket, flags: number, header: ArrayBuffer, payload: ArrayBuffer): Promise<ReceivedCastAck> {
     const encrypted = (flags & CastPacketFlags.ENCRYPTED) !== 0
     if (encrypted) {
-      if (!this.cipher) throw new Error('投屏配对密钥不可用')
-      return { ack: decodeCastJson<CastAck>(await this.cipher.decrypt(payload, header)), authenticated: true }
+      if (!this.receiveCipher) throw new Error('投屏配对密钥不可用')
+      const ack = decodeCastJson<CastAck>(await this.receiveCipher.decrypt(payload, header))
+      if (ack.accepted) {
+        if (this.client !== client || !this.target || ack.sessionId !== this.sessionId ||
+          !ack.receiverNonce || ack.receiverNonce.length > 80) throw new Error('投屏会话确认无效')
+        const context = `${this.sessionId}|${this.connectionId}|${ack.receiverNonce}`
+        this.cipher = new ScreenCastCipher(this.target.sharedSecret, context, 'screen-cast-to-mac-v2')
+        this.receiveCipher = new ScreenCastCipher(this.target.sharedSecret, context, 'screen-cast-to-pad-v2')
+      }
+      return { ack, authenticated: true }
     }
     const ack = decodeCastJson<CastAck>(payload)
     if (ack.accepted) throw new Error('Mac 返回了未认证的投屏响应')
@@ -397,10 +411,10 @@ export class ScreenCastSenderService {
   private async handleMacPacket(client: socket.TCPSocket, type: CastMessageType, flags: number,
     header: ArrayBuffer, payload: ArrayBuffer): Promise<void> {
     if (this.stopped || this.client !== client) return
-    if ((flags & CastPacketFlags.ENCRYPTED) === 0 || !this.cipher) {
+    if ((flags & CastPacketFlags.ENCRYPTED) === 0 || !this.receiveCipher) {
       throw new Error('Mac 返回了未加密的投屏控制消息')
     }
-    const plain = await this.cipher.decrypt(payload, header)
+    const plain = await this.receiveCipher.decrypt(payload, header)
     if (this.stopped || this.client !== client) return
     if (type === CastMessageType.STREAM_CONTROL) {
       const control = decodeCastJson<CastStreamControlPayload>(plain)

@@ -2,7 +2,7 @@ import CryptoKit
 import Foundation
 
 public let defaultScreenCastPort: UInt16 = 51_890
-public let screenCastProtocolVersion = "0.3.0"
+public let screenCastProtocolVersion = "0.4.0"
 public let screenCastHeaderLength = 32
 public let screenCastControlPayloadLimit = 64 * 1024
 public let screenCastMediaPayloadLimit = 8 * 1024 * 1024
@@ -137,6 +137,12 @@ public struct ScreenCastHello: Codable, Sendable {
     public let width: Int
     public let height: Int
     public let frameRate: Int
+    public var proof: String? = nil
+
+    public var authenticationText: String {
+        castAuthenticationText([app, self.protocol, deviceId, deviceName, identityFingerprint,
+            sessionId, connectionId, codec, String(width), String(height), String(frameRate)])
+    }
 }
 
 public enum ScreenCastAdmissionPolicy: Sendable {
@@ -163,11 +169,13 @@ public struct ScreenCastAck: Codable, Sendable {
     public let accepted: Bool
     public let sessionId: String
     public let reason: String?
+    public let receiverNonce: String?
 
-    public init(accepted: Bool, sessionId: String, reason: String? = nil) {
+    public init(accepted: Bool, sessionId: String, reason: String? = nil, receiverNonce: String? = nil) {
         self.accepted = accepted
         self.sessionId = sessionId
         self.reason = reason
+        self.receiverNonce = receiverNonce
     }
 }
 
@@ -196,6 +204,11 @@ public struct ScreenCastNetworkTestHello: Codable, Sendable {
     public let identityFingerprint: String
     public let sessionId: String
     public let payloadBytes: Int
+    public let proof: String?
+
+    public var authenticationText: String {
+        castAuthenticationText([app, self.protocol, deviceId, deviceName, identityFingerprint, sessionId, String(payloadBytes)])
+    }
 
     public init(
         app: String = "HMTrans",
@@ -204,7 +217,7 @@ public struct ScreenCastNetworkTestHello: Codable, Sendable {
         deviceName: String,
         identityFingerprint: String,
         sessionId: String,
-        payloadBytes: Int
+        payloadBytes: Int, proof: String? = nil
     ) {
         self.app = app
         self.protocol = `protocol`
@@ -213,6 +226,7 @@ public struct ScreenCastNetworkTestHello: Codable, Sendable {
         self.identityFingerprint = identityFingerprint
         self.sessionId = sessionId
         self.payloadBytes = payloadBytes
+        self.proof = proof
     }
 }
 
@@ -290,6 +304,10 @@ public struct ScreenCastPacketParser: Sendable {
         }
         return packets
     }
+}
+
+private func castAuthenticationText(_ fields: [String]) -> String {
+    fields.map { "\($0.utf8.count):\($0)" }.joined(separator: "|")
 }
 
 public struct ScreenCastCipher: Sendable {

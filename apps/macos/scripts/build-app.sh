@@ -9,8 +9,8 @@ CONTENTS_DIR="$APP_DIR/Contents"
 MACOS_DIR="$CONTENTS_DIR/MacOS"
 RESOURCES_DIR="$CONTENTS_DIR/Resources"
 # 构建号跟随候选版，不随 Git 提交数变化；发布流水线仍可显式覆盖。
-VERSION="${HMT_VERSION:-0.4.0}"
-BUILD_NUMBER="${HMT_BUILD_NUMBER:-24}"
+VERSION="${HMT_VERSION:-0.4.1}"
+BUILD_NUMBER="${HMT_BUILD_NUMBER:-27}"
 
 if [ -z "${DEVELOPER_DIR:-}" ]; then
   if [ -d "/Applications/Xcode-beta.app/Contents/Developer" ]; then
@@ -20,6 +20,7 @@ if [ -z "${DEVELOPER_DIR:-}" ]; then
   fi
 fi
 
+(cd "$ROOT_DIR/pairing-core" && cargo build --release --locked)
 cd "$MAC_DIR"
 swift build --disable-sandbox -c release --product HMTransMac
 
@@ -81,6 +82,11 @@ cat > "$CONTENTS_DIR/Info.plist" <<PLIST
 </plist>
 PLIST
 
-codesign --force --deep --sign - "$APP_DIR" >/dev/null
+if [ -n "${HMTRANS_SIGN_IDENTITY:-}" ]; then
+  codesign --force --options runtime --timestamp --sign "$HMTRANS_SIGN_IDENTITY" "$APP_DIR" >/dev/null
+else
+  codesign --force --sign - "$APP_DIR" >/dev/null
+fi
+codesign --verify --strict "$APP_DIR"
 
 echo "$APP_DIR"

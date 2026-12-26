@@ -97,12 +97,12 @@ public struct FileMeta: Codable, Sendable {
     public let issuedAt: Int64?
     public let signature: String?
     /// 目录树清单的字节数与条目数。仅 payloadKind == "tree" 时出现。
-    /// 故意不纳入 canonicalAuthenticationText：旧版本计算认证文本时不包含这两个字段，
-    /// 一旦加入就会让新版本发往旧版本的普通文件传输签名校验失败。
+    /// 安全版本 2 将这些字段纳入元数据认证。
+    /// 旧安全版本不能跨版本传输。
     public let manifestSize: Int64?
     public let entryCount: Int?
     /// 目录树协议版本：1 = 清单内带哈希（tree-v1），2 = 结构清单 + 哈希尾帧（tree-v2）。
-    /// 与 manifestSize/entryCount 一样不参与认证文本，避免破坏旧版本互验。
+    /// 安全版本 2 纳入认证文本。
     public let treeVersion: Int?
     /// 发送端请求内容级去重（仅当接收端广播了 tree-dedup-v1 能力）。
     /// 与 treeVersion 一样不参与认证文本；去重只影响「跳过发送」，不影响内容校验。
@@ -140,7 +140,8 @@ public struct FileMeta: Codable, Sendable {
             String(chunkSize), String(totalChunks), String(resumeSupported ?? false),
             sourceKind ?? "", payloadKind ?? "", sourceName ?? "", String(sourceSize ?? -1),
             String(sourceFileCount ?? -1), String(authenticationVersion ?? 0),
-            authenticationId ?? "", String(issuedAt ?? 0)
+            authenticationId ?? "", String(issuedAt ?? 0), String(manifestSize ?? -1),
+            String(entryCount ?? -1), String(treeVersion ?? 0), String(dedupe ?? false)
         ])
     }
 }
@@ -150,9 +151,20 @@ public struct ReceiveDecision: Codable, Sendable {
     public let accepted: Bool
     public let reason: String?
     public let resumeOffset: Int64?
+    /// 绑定本次已经签名的元数据和接受偏移；旧接收方无此字段，安全发送必须拒绝。
+    public let receiverProof: String?
 
-    public init(type: String = "receive_decision", accepted: Bool, reason: String?, resumeOffset: Int64? = nil) {
+    public init(type: String = "receive_decision", accepted: Bool, reason: String?, resumeOffset: Int64? = nil,
+                receiverProof: String? = nil) {
         self.type = type; self.accepted = accepted; self.reason = reason; self.resumeOffset = resumeOffset
+        self.receiverProof = receiverProof
+    }
+
+    func authenticationText(for meta: FileMeta) -> String {
+        canonicalFields([type, String(accepted), String(resumeOffset ?? 0),
+                         meta.canonicalAuthenticationText, meta.signature ?? "",
+                         String(meta.manifestSize ?? -1), String(meta.entryCount ?? -1),
+                         String(meta.treeVersion ?? 0), String(meta.dedupe ?? false)])
     }
 }
 
@@ -170,7 +182,7 @@ public struct PairingRequest: Codable, Sendable {
     public let targetDeviceId: String
     public let targetFingerprint: String
     public let requestId: String
-    /// X.509 SubjectPublicKeyInfo DER 的 Base64；只包含本次握手的 X25519 临时公钥。
+    /// SPAKE2 临时交换消息，Base64 编码；不是裸 X25519 公钥。
     public let requesterPublicKey: String
     public let securityVersion: Int
 
@@ -190,11 +202,14 @@ public struct PairingRequest: Codable, Sendable {
         self.securityVersion = securityVersion
     }
 
+    var pakeContext: String {
+        canonicalFields(["HMTrans-pairing-v2", app, version, String(securityVersion), requestId,
+            requesterDeviceId, requesterName, requesterPlatform, requesterSystemVersion, requesterIP,
+            String(requesterPort), requesterFingerprint, targetDeviceId, targetFingerprint])
+    }
+
     func authenticationTranscript(responderPublicKey: String) -> String {
-        [
-            "HMTrans-pairing-v1", requestId, requesterDeviceId, requesterFingerprint,
-            targetDeviceId, targetFingerprint, requesterPublicKey, responderPublicKey
-        ].joined(separator: "|")
+        canonicalFields([pakeContext, requesterPublicKey, responderPublicKey])
     }
 }
 
@@ -245,13 +260,15 @@ public struct PairingResponse: Codable, Sendable {
     public let accepted: Bool
     public let reason: String?
     public let securityVersion: Int
+    public let requestId: String?
+    public let proof: String?
 
     public init(
         type: String = "pairing_response", accepted: Bool, reason: String? = nil,
-        securityVersion: Int = hmTransSecurityVersion
+        securityVersion: Int = hmTransSecurityVersion, requestId: String? = nil, proof: String? = nil
     ) {
         self.type = type; self.accepted = accepted; self.reason = reason
-        self.securityVersion = securityVersion
+        self.securityVersion = securityVersion; self.requestId = requestId; self.proof = proof
     }
 }
 
@@ -292,44 +309,43 @@ public struct UnpairRequest: Codable, Sendable {
 }
 
 /// Authenticated heartbeat on a persistent peer TCP connection.
-public let hmTransLinkWatchCapability = "link-watch-v1"
+public let hmTransLinkWatchCapability = "link-watch-v2"
 
 public struct LinkWatchFrame: Codable, Sendable {
     public let type: String
     public let requesterDeviceId: String
     public let targetDeviceId: String
     public let requestId: String
+    /// Per-connection monotonically increasing sequence (not a wall-clock time).
     public let issuedAt: Int64
+    public let connectionNonce: String
     public let signature: String
 
     public init(type: String, requesterDeviceId: String, targetDeviceId: String, requestId: String,
-                issuedAt: Int64, sharedSecret: String) throws {
-        self.type = type
-        self.requesterDeviceId = requesterDeviceId
-        self.targetDeviceId = targetDeviceId
-        self.requestId = requestId
-        self.issuedAt = issuedAt
-        self.signature = try hmTransAuthenticationCode(
-            sharedSecret: sharedSecret, purpose: hmTransLinkWatchCapability,
-            canonicalText: Self.canonical(type, requesterDeviceId, targetDeviceId, requestId, issuedAt)
-        )
+                issuedAt: Int64, connectionNonce: String = "open", sharedSecret: String) throws {
+        self.type = type; self.requesterDeviceId = requesterDeviceId; self.targetDeviceId = targetDeviceId
+        self.requestId = requestId; self.issuedAt = issuedAt; self.connectionNonce = connectionNonce
+        self.signature = try hmTransAuthenticationCode(sharedSecret: sharedSecret,
+            purpose: hmTransLinkWatchCapability,
+            canonicalText: Self.canonical(type, requesterDeviceId, targetDeviceId, requestId, issuedAt, connectionNonce))
     }
 
     public func isAuthentic(using secret: String) -> Bool {
         guard !requesterDeviceId.isEmpty, requesterDeviceId.utf8.count <= 128,
               !targetDeviceId.isEmpty, targetDeviceId.utf8.count <= 128,
-              !requestId.isEmpty, requestId.utf8.count <= 80, signature.count == 64,
-              abs(Double(issuedAt) - Date().timeIntervalSince1970 * 1000) <= 15_000,
-              let expected = try? hmTransAuthenticationCode(
-                sharedSecret: secret, purpose: hmTransLinkWatchCapability,
-                canonicalText: Self.canonical(type, requesterDeviceId, targetDeviceId, requestId, issuedAt)
-              ) else { return false }
+              !requestId.isEmpty, requestId.utf8.count <= 80,
+              !connectionNonce.isEmpty, connectionNonce.utf8.count <= 80,
+              signature.count == 64, issuedAt >= 0,
+              ["link_watch_open","link_watch_challenge","link_watch","link_watch_ack"].contains(type),
+              let expected = try? hmTransAuthenticationCode(sharedSecret: secret, purpose: hmTransLinkWatchCapability,
+                 canonicalText: Self.canonical(type, requesterDeviceId, targetDeviceId, requestId, issuedAt, connectionNonce))
+        else { return false }
         return hmTransSecureHexEquals(signature, expected)
     }
 
     private static func canonical(_ type: String, _ requester: String, _ target: String,
-                                  _ id: String, _ issuedAt: Int64) -> String {
-        canonicalFields([type, requester, target, id, String(issuedAt)])
+                                  _ id: String, _ sequence: Int64, _ nonce: String) -> String {
+        canonicalFields([type, requester, target, id, String(sequence), nonce])
     }
 }
 

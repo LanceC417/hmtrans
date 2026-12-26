@@ -414,21 +414,10 @@ export class PadNetworkController {
         this.host.localSystemVersion(), this.host.castPort, {
         onDevice: (device: DeviceInfo) => {
           if (generation !== this.discoveryGeneration || this.host.discoveryService !== service) return
-          // 缺少身份指纹的数据包只能视为未验证，不能据此认定已配对设备更换了身份。
-          // 只有收到明确且不同的指纹时，才可以撤销本地信任。
-          if (this.host.isTrusted(device.deviceId) && device.identityFingerprint &&
-            device.identityFingerprint.length > 0 &&
+          // UDP 发现仅是线索，绝不能凭未认证的指纹变化删除本地信任。
+          if (this.host.isTrusted(device.deviceId) &&
             !this.host.identityMatches(device.deviceId, device.identityFingerprint)) {
-            this.forgetLinkState(device.deviceId)
-            this.host.trustedDeviceIds = this.host.trustedDeviceIds.filter((id: string) => id !== device.deviceId)
-            this.host.trustedFingerprints.delete(device.deviceId)
-            this.host.trustedSharedSecrets.delete(device.deviceId)
-            this.host.trustedSecurityVersions.delete(device.deviceId)
-            this.host.selectedDeviceIds = this.host.selectedDeviceIds.filter((id: string) => id !== device.deviceId)
-            this.host.statusText = `设备身份已变化，请重新配对：${device.deviceName}`
-            this.host.transferStore.recordDiagnostic(
-              'PAIR-IDENTITY-CHANGED', 'stored fingerprint mismatch'
-            ).catch(() => {})
+            return
           }
           const verifiedPeer = this.host.isTrusted(device.deviceId) &&
             this.host.identityMatches(device.deviceId, device.identityFingerprint)

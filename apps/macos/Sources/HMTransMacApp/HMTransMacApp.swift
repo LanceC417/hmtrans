@@ -271,6 +271,7 @@ enum AppIconLoader {
 struct HMTransMacApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     private let model = TransferViewModel()
+    @AppStorage("privacyAcceptedVersion") private var acceptedPrivacyVersion = ""
 
     var body: some Scene {
         WindowGroup(id: "main") {
@@ -289,7 +290,12 @@ struct HMTransMacApp: App {
         .windowResizability(.contentSize)
 
         Settings {
-            SettingsView(model: model)
+            if appDelegate.ownsInstanceLock && acceptedPrivacyVersion == PrivacyGateView.privacyVersion {
+                SettingsView(model: model)
+            } else {
+                Text("请先在主窗口阅读并同意隐私说明")
+                    .padding(32)
+            }
         }
 
     }

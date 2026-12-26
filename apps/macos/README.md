@@ -12,6 +12,12 @@ Mac 端包含 Swift 共享传输核心、命令行测试入口和 SwiftUI 图形
 
 ## 运行
 
+首次构建需安装 Rust/Cargo（共享 SPAKE2 配对核心），并先在仓库根目录执行：
+
+```sh
+cargo build --manifest-path pairing-core/Cargo.toml --release --locked
+```
+
 启动图形端：
 
 ```sh
@@ -22,15 +28,17 @@ CLI 接收：
 
 ```sh
 cd apps/macos
-swift run hmtrans receive
+swift run hmtrans receive --secret-stdin < /path/to/protected-key-file
 ```
 
 CLI 发送：
 
 ```sh
 cd apps/macos
-swift run hmtrans send --host 192.168.1.35 --file ~/Desktop/example.DNG
+swift run hmtrans send --host 192.0.2.10 --file ~/Desktop/example.DNG --device-id <本机ID> --fingerprint <本机指纹> --secret-stdin < /path/to/protected-key-file
 ```
+
+CLI 必须使用已配对密钥（受权限保护的文件通过标准输入传入；请勿在 shell 命令或进程参数中填写密钥）。
 
 ## 打包
 
@@ -56,14 +64,14 @@ bash apps/macos/scripts/build-dmg.sh
 apps/macos/build/HMTrans.dmg
 ```
 
-当前构建仅使用 ad-hoc 本地签名，没有 `Developer ID` 签名和 Apple notarization。别人下载后首次打开可能会被 macOS 安全策略拦截，需要右键 `Open` 或在系统“隐私与安全性”中手动允许。
+默认构建使用 ad-hoc 本地签名，没有 `Developer ID` 签名和 Apple notarization。有合法 Developer ID Application 证书时，可设置 `HMTRANS_SIGN_IDENTITY` 构建启用 Hardened Runtime 的包，再按 Apple 流程完成公证。当前本地候选不是已公证发行包。别人下载后首次打开可能会被 macOS 安全策略拦截，需要右键 `Open` 或在系统“隐私与安全性”中手动允许。
 
 上传到 GitHub Release 的附件文件名需要固定为 `HMTrans.dmg`，以保证官网直链可用。
 
 ## 稳定版实现
 
 - `TransferViewModel` 按发现、文件入口和任务状态扩展拆分，socket、持久化、并发门、后台活动和状态栏面板由独立服务持有。
-- 使用系统 SQLite3 增量保存任务、设备、历史和诊断；随机安装指纹和设备信任关系保存在当前用户的本地偏好，不是账号或硬件密钥。
+- 使用系统 SQLite3 增量保存任务、设备、历史和诊断；随机安装指纹和设备信任关系保存在当前用户的本地偏好，配对密钥只保存于系统钥匙串，失败不回退到明文。
 - 窗口关闭、状态栏面板关闭和 Mac 睡眠唤醒后保持或恢复任务。
 - 重绘原生模板状态栏图标，以 AppKit `NSStatusItem` + `NSPanel` 实现拖拽快速发送和悬浮任务列表。
 - Finder、Dock、主窗口和状态栏拖拽必须共用同一持久任务入口。

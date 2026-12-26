@@ -1,5 +1,10 @@
 import { common } from '@kit.AbilityKit'
+import { BusinessError } from '@kit.BasicServicesKit'
 import { preferences } from '@kit.ArkData'
+import { asset } from '@kit.AssetStoreKit'
+import { cryptoFramework } from '@kit.CryptoArchitectureKit'
+import { toHex, stringToArrayBuffer } from '../common/Bytes'
+import { HMTRANS_SECURITY_VERSION } from '../common/PairingSecurity'
 import { util } from '@kit.ArkTS'
 import { DEFAULT_CAST_PORT, DEFAULT_PORT, DISCOVERY_PORT } from '../common/Protocol'
 import { errorText } from '../common/ErrorText'
@@ -28,8 +33,63 @@ export interface PadPreferencesSnapshot {
   receiveDirectoryUri: string
 }
 
+const TRUST_IDS_V4: string = 'trustedDeviceIdsV4'
+function pairingAlias(deviceId: string): Uint8Array {
+  // Stable bounded alias; even an unusual peer ID cannot collide with other app assets.
+  if (!canIUse('SystemCapability.Security.CryptoFramework.MessageDigest')) {
+    throw new Error('设备不支持配对密钥标识算法')
+  }
+  try {
+    // @SuppressWarnings syscap
+    const digest = cryptoFramework.createMd('SHA256')
+    digest.updateSync({ data: new Uint8Array(stringToArrayBuffer(deviceId)) })
+    return new Uint8Array(stringToArrayBuffer(`hmtrans-pairing-v2-${toHex(digest.digestSync().data)}`))
+  } catch (err) {
+    throw new Error(errorText(err))
+  }
+}
+function missingAsset(err: Error): boolean {
+  return (err as BusinessError).code === 24000002
+}
+async function readPairingSecret(id: string): Promise<string | undefined> {
+  const query: asset.AssetMap = new Map()
+  query.set(asset.Tag.ALIAS, pairingAlias(id))
+  query.set(asset.Tag.RETURN_TYPE, asset.ReturnType.ALL)
+  try {
+    const result = await asset.query(query)
+    if (!result.length) return undefined
+    const raw = result[0].get(asset.Tag.SECRET)
+    if (!(raw instanceof Uint8Array)) return undefined
+    const value = util.TextDecoder.create('utf-8').decodeToString(raw)
+    return /^[0-9a-f]{64}$/.test(value) ? value : undefined
+  } catch (err) {
+    if (missingAsset(err as Error)) return undefined
+    throw err as Error
+  }
+}
+async function writePairingSecret(id: string, secret: string): Promise<void> {
+  if (!/^[0-9a-f]{64}$/.test(secret)) throw new Error('无效配对密钥')
+  const attrs: asset.AssetMap = new Map()
+  attrs.set(asset.Tag.ALIAS, pairingAlias(id))
+  attrs.set(asset.Tag.SECRET, new Uint8Array(stringToArrayBuffer(secret)))
+  attrs.set(asset.Tag.ACCESSIBILITY, asset.Accessibility.DEVICE_FIRST_UNLOCKED)
+  attrs.set(asset.Tag.SYNC_TYPE, asset.SyncType.NEVER)
+  attrs.set(asset.Tag.CONFLICT_RESOLUTION, asset.ConflictResolution.OVERWRITE)
+  try { await asset.add(attrs) } catch (err) { throw new Error(errorText(err)) }
+}
+async function removePairingSecret(id: string): Promise<void> {
+  const query: asset.AssetMap = new Map()
+  query.set(asset.Tag.ALIAS, pairingAlias(id))
+  try { await asset.remove(query) } catch (err) { if (!missingAsset(err as Error)) throw err as Error }
+}
+function decodeTrustIds(text: string, legacy: string): Array<string> {
+  if (!text.length) return legacy.length ? legacy.split(',') : []
+  try { return JSON.parse(text) as Array<string> } catch (_) { return [] }
+}
+
 /** 用户设置与安装身份的强类型持久化边界。 */
 export class PadPreferencesService {
+  private saveTail: Promise<void> = Promise.resolve()
   async load(context: common.UIAbilityContext): Promise<PadPreferencesSnapshot> {
     try {
       const store = await preferences.getPreferences(context, NAME)
@@ -42,6 +102,7 @@ export class PadPreferencesService {
       await store.flush()
 
       const trustedText = await store.get(TRUST_KEY, '') as string
+      const ids = decodeTrustIds(await store.get(TRUST_IDS_V4, '') as string, trustedText)
       const trustedFingerprints: Map<string, string> = new Map()
       const trustedSharedSecrets: Map<string, string> = new Map()
       const trustedSecurityVersions: Map<string, number> = new Map()
@@ -53,10 +114,16 @@ export class PadPreferencesService {
         const values = JSON.parse(await store.get('trustedSecurityVersionsV1', '{}') as string) as Record<string, number>
         Object.keys(values).forEach((key: string) => trustedSecurityVersions.set(key, values[key]))
       } catch (_) {}
-      try {
-        const values = JSON.parse(await store.get('trustedSharedSecretsV1', '{}') as string) as Record<string, string>
-        Object.keys(values).forEach((key: string) => trustedSharedSecrets.set(key, values[key]))
-      } catch (_) {}
+      // Legacy v1 keys must be re-paired after the security upgrade, not migrated
+      // as trusted v2 keys. Device IDs, fingerprints and transfer history remain.
+      for (const id of ids) {
+        if (trustedSecurityVersions.get(id) !== HMTRANS_SECURITY_VERSION) continue
+        const value = await readPairingSecret(id)
+        if (value !== undefined) trustedSharedSecrets.set(id, value)
+      }
+      // Remove the obsolete plaintext key field only after the secure read succeeds.
+      await store.delete('trustedSharedSecretsV1')
+      await store.flush()
 
       const legacyCastQuality = await store.get('castQuality', 'balanced') as string
       const legacyResolution = legacyCastQuality === 'smooth' ? '720p' :
@@ -69,7 +136,7 @@ export class PadPreferencesService {
         discoveryPort: await store.get('discoveryPort', `${DISCOVERY_PORT}`) as string,
         deviceId,
         identityFingerprint: fingerprint,
-        trustedDeviceIds: trustedText.length > 0 ? trustedText.split(',') : [],
+        trustedDeviceIds: ids,
         trustedFingerprints,
         trustedSharedSecrets,
         trustedSecurityVersions,
@@ -121,26 +188,36 @@ export class PadPreferencesService {
 
   async saveTrust(context: common.UIAbilityContext, ids: Array<string>, fingerprints: Map<string, string>,
     sharedSecrets?: Map<string, string>, securityVersions?: Map<string, number>): Promise<void> {
-    try {
+    const idSnapshot = ids.slice()
+    const fingerprintSnapshot = new Map(fingerprints)
+    const secretSnapshot = new Map(sharedSecrets ?? new Map<string, string>())
+    const versionSnapshot = new Map(securityVersions ?? new Map<string, number>())
+    const work = this.saveTail.catch(() => {}).then(async () => {
       const store = await preferences.getPreferences(context, NAME)
+      const oldIds = decodeTrustIds(await store.get(TRUST_IDS_V4, '') as string,
+        await store.get(TRUST_KEY, '') as string)
       const values: Record<string, string> = {}
-      fingerprints.forEach((value: string, key: string) => { values[key] = value })
-      await store.put(TRUST_KEY, ids.join(','))
+      const versions: Record<string, number> = {}
+      for (const id of idSnapshot) {
+        const fingerprint = fingerprintSnapshot.get(id)
+        if (fingerprint !== undefined) values[id] = fingerprint
+        const version = versionSnapshot.get(id)
+        if (version !== undefined) versions[id] = version
+        const secret = secretSnapshot.get(id)
+        if (version === HMTRANS_SECURITY_VERSION && secret !== undefined) await writePairingSecret(id, secret)
+      }
+      await store.put(TRUST_IDS_V4, JSON.stringify(idSnapshot))
+      await store.put(TRUST_KEY, idSnapshot.join(','))
       await store.put('trustedDeviceFingerprintsV1', JSON.stringify(values))
-      if (sharedSecrets) {
-        const secrets: Record<string, string> = {}
-        sharedSecrets.forEach((value: string, key: string) => { secrets[key] = value })
-        await store.put('trustedSharedSecretsV1', JSON.stringify(secrets))
-      }
-      if (securityVersions) {
-        const versions: Record<string, number> = {}
-        securityVersions.forEach((value: number, key: string) => { versions[key] = value })
-        await store.put('trustedSecurityVersionsV1', JSON.stringify(versions))
-      }
+      await store.put('trustedSecurityVersionsV1', JSON.stringify(versions))
+      await store.delete('trustedSharedSecretsV1')
       await store.flush()
-    } catch (err) {
-      throw new Error(`配对信任保存失败：${errorText(err)}`)
-    }
+      for (const id of oldIds) {
+        if (idSnapshot.indexOf(id) < 0) await removePairingSecret(id)
+      }
+    })
+    this.saveTail = work
+    try { await work } catch (err) { throw new Error(`配对信任保存失败：${errorText(err)}`) }
   }
 
   async saveCastSettings(context: common.UIAbilityContext, resolution: string, frameRate: number): Promise<void> {

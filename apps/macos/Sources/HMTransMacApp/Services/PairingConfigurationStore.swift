@@ -28,7 +28,14 @@ enum PairingConfigurationStore {
         let lock = NSLock()
         var cached: Configuration?
         /// 默认走系统钥匙串；测试可注入内存实现，绝不触碰真实钥匙串。
-        var secretStore: any PairingSecretStore = KeychainPairingSecretStore()
+        var secretStore: any PairingSecretStore = {
+            #if DEBUG
+            if ProcessInfo.processInfo.environment["HMTRANS_ISOLATED_TEST"] == "1" {
+                return InMemoryPairingSecretStore()
+            }
+            #endif
+            return KeychainPairingSecretStore()
+        }()
     }
 
     private static let storage = Storage()
@@ -66,9 +73,9 @@ enum PairingConfigurationStore {
     static func insert(
         _ deviceID: String?, fingerprint: String?, sharedSecret: String? = nil,
         securityVersion: Int = hmTransSecurityVersion
-    ) {
-        guard let deviceID, !deviceID.isEmpty else { return }
-        storage.lock.withLock {
+    ) -> Bool {
+        guard let deviceID, !deviceID.isEmpty else { return false }
+        return storage.lock.withLock {
             var configuration = loadLocked()
             configuration.schemaVersion = 2
             configuration.trustedDeviceIDs.insert(deviceID)
@@ -80,19 +87,11 @@ enum PairingConfigurationStore {
                 var versions = configuration.securityVersions ?? [:]
                 versions[deviceID] = securityVersion
                 configuration.securityVersions = versions
-                // 优先写入钥匙串；只有在钥匙串不可用时才回退到受限权限的 JSON。
-                if storage.secretStore.store(secret: normalized, for: deviceID) {
-                    configuration.sharedSecrets?.removeValue(forKey: deviceID)
-                    if configuration.sharedSecrets?.isEmpty == true {
-                        configuration.sharedSecrets = nil
-                    }
-                } else {
-                    var secrets = configuration.sharedSecrets ?? [:]
-                    secrets[deviceID] = normalized
-                    configuration.sharedSecrets = secrets
-                }
+                // 安全 v2 不得把主密钥回退到 JSON。保存失败必须明确拒绝配对。
+                guard storage.secretStore.store(secret: normalized, for: deviceID) else { return false }
+                configuration.sharedSecrets = nil
             }
-            saveLocked(configuration)
+            return saveLocked(configuration)
         }
     }
 
@@ -148,15 +147,11 @@ enum PairingConfigurationStore {
            !decoded.deviceID.isEmpty,
            !decoded.fingerprint.isEmpty {
             setPrivatePermissions(configurationURL, isDirectory: false)
-            // 旧版本把长期密钥明文写在 JSON 里：加载时迁移到钥匙串。
-            // 迁移失败的条目继续留在 0600 文件中，绝不因迁移而丢失合法配对。
-            if let secrets = decoded.sharedSecrets, !secrets.isEmpty {
-                let remaining = migratePairingSecrets(secrets, to: storage.secretStore)
-                if remaining != secrets {
-                    decoded.sharedSecrets = remaining.isEmpty ? nil : remaining
-                    _ = saveLocked(decoded)
-                    return decoded
-                }
+            // v1 信任必须重新配对；保留设备身份及历史，但删除旧明文密钥。
+            if decoded.sharedSecrets != nil {
+                decoded.sharedSecrets = nil
+                _ = saveLocked(decoded)
+                return decoded
             }
             storage.cached = decoded
             return decoded
@@ -183,13 +178,10 @@ enum PairingConfigurationStore {
         return configuration
     }
 
-    /// 读取长期密钥：钥匙串优先，其次才是迁移未完成的受限 JSON。
+    /// 读取长期密钥：只允许系统钥匙串。
     private static func storedSecretLocked(_ configuration: Configuration, deviceID: String) -> String? {
         if let keychainSecret = storage.secretStore.secret(for: deviceID), keychainSecret.count == 64 {
             return keychainSecret.lowercased()
-        }
-        if let fileSecret = configuration.sharedSecrets?[deviceID], fileSecret.count == 64 {
-            return fileSecret.lowercased()
         }
         return nil
     }
@@ -214,7 +206,6 @@ enum PairingConfigurationStore {
             return true
         } catch {
             // 写入失败时仍保留进程内状态，同时将原因写入系统日志，避免静默丢失配对。
-            storage.cached = configuration
             NSLog("HMTrans pairing configuration write failed: %@", error.localizedDescription)
             return false
         }

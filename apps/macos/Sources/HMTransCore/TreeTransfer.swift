@@ -82,6 +82,7 @@ public func sendDirectoryTree(
         totalTimeout: receiveDecisionTimeout
     )
     treeLog.info("TREE-DECISION \(transferId, privacy: .public) accepted=\(decision.accepted) elapsed=\(Date().timeIntervalSince(sendStartedAt))")
+    try verifyReceiveDecision(decision, meta: meta, sharedSecret: sharedSecret)
     guard decision.accepted else {
         throw HMTransError.rejected("接收方拒绝：\(decision.reason ?? "无原因")")
     }
@@ -89,7 +90,7 @@ public func sendDirectoryTree(
     // 清单始终完整重发：它很小，且接收端靠它的哈希判断能否复用已有分片。
     try connection.send(source.manifestData)
 
-    let ack: TreeManifestAck = try readJSONLine(connection: connection)
+    let ack: TreeManifestAck = try readJSONLine(connection: connection, totalTimeout: hmTransFinalizationTimeout(bytes: source.totalSize))
     treeLog.info("TREE-MANIFEST-ACK \(transferId, privacy: .public) accepted=\(ack.accepted) resume=\(ack.resumeIndex) elapsed=\(Date().timeIntervalSince(sendStartedAt))")
     guard ack.type == "tree_manifest_ack", ack.transferId == transferId else {
         throw HMTransError.protocolError("目录树清单确认无效")
@@ -109,19 +110,48 @@ public func sendDirectoryTree(
     }
     onProgress?(sent, source.totalSize)
 
-    for item in source.entries.dropFirst(resumeIndex) {
+    let flowWindow = ack.flowWindowBytes
+    if let flowWindow, flowWindow != 4 * 1024 * 1024 { throw HMTransError.protocolError("目录树流控窗口非法") }
+    for (index, item) in source.entries.enumerated().dropFirst(resumeIndex) {
         try control?.waitIfNeeded()
         if item.entry.isDirectory { continue }
         // 闭包按值捕获基准偏移，避免在并发回调里引用可变变量。
         let base = sent
-        try streamFile(
-            item.url,
-            connection: connection,
-            fileSize: item.entry.size,
-            startingOffset: 0,
-            control: control
-        ) { current, _ in
-            onProgress?(base + current, source.totalSize)
+        if let flowWindow {
+            let handle = try FileHandle(forReadingFrom: item.url)
+            defer { try? handle.close() }
+            var offset: Int64 = 0
+            while offset < item.entry.size {
+                try control?.waitIfNeeded()
+                let boundary = min(item.entry.size, offset + flowWindow)
+                while offset < boundary {
+                    let count = Int(min(Int64(defaultChunkSize), boundary - offset))
+                    let bytes = try handle.read(upToCount: count) ?? Data()
+                    guard !bytes.isEmpty else { throw HMTransError.protocolError("文件读取期间长度变化") }
+                    try connection.send(bytes)
+                    offset += Int64(bytes.count)
+                    onProgress?(base + offset, source.totalSize)
+                }
+                if offset < item.entry.size {
+                    let credit: TreeFlowAck = try readJSONLine(connection: connection)
+                    guard credit.type == "tree_flow_ack", credit.transferId == transferId,
+                          credit.index == index, credit.receivedBytes == offset, !credit.verified else {
+                        throw HMTransError.protocolError("目录树流控回执无效")
+                    }
+                }
+            }
+            // Empty files also require the final verified ACK before sending the next entry.
+            let credit: TreeFlowAck = try readJSONLine(connection: connection,
+                totalTimeout: hmTransFinalizationTimeout(bytes: item.entry.size))
+            guard credit.type == "tree_flow_ack", credit.transferId == transferId,
+                  credit.index == index, credit.receivedBytes == item.entry.size, credit.verified else {
+                throw HMTransError.protocolError("目录树条目未通过校验")
+            }
+        } else {
+            try streamFile(item.url, connection: connection, fileSize: item.entry.size,
+                startingOffset: 0, control: control) { current, _ in
+                onProgress?(base + current, source.totalSize)
+            }
         }
         sent += item.entry.size
         onProgress?(sent, source.totalSize)
@@ -129,7 +159,7 @@ public func sendDirectoryTree(
     treeLog.info("TREE-BYTES-DONE \(transferId, privacy: .public) sent=\(sent) total=\(source.totalSize) elapsed=\(Date().timeIntervalSince(sendStartedAt))")
 
     try control?.waitIfNeeded()
-    let result: TransferResult = try readJSONLine(connection: connection)
+    let result: TransferResult = try readJSONLine(connection: connection, totalTimeout: hmTransFinalizationTimeout(bytes: source.totalSize))
     treeLog.info("TREE-RESULT-LINE \(transferId, privacy: .public) type=\(result.type, privacy: .public) resultId=\(result.transferId, privacy: .public) elapsed=\(Date().timeIntervalSince(sendStartedAt))")
     guard result.transferId == transferId else {
         throw HMTransError.protocolError("接收方回执任务不匹配：\(result.transferId)")
@@ -207,11 +237,12 @@ public func sendStreamingDirectoryTree(
         connection: connection,
         totalTimeout: receiveDecisionTimeout
     )
+    try verifyReceiveDecision(decision, meta: meta, sharedSecret: sharedSecret)
     guard decision.accepted else {
         throw HMTransError.rejected("接收方拒绝：\(decision.reason ?? "无原因")")
     }
     try connection.send(source.manifestData)
-    let ack: TreeManifestAck = try readJSONLine(connection: connection)
+    let ack: TreeManifestAck = try readJSONLine(connection: connection, totalTimeout: hmTransFinalizationTimeout(bytes: source.totalSize))
     guard ack.type == "tree_manifest_ack", ack.transferId == transferId else {
         throw HMTransError.protocolError("目录树清单确认无效")
     }
@@ -275,7 +306,7 @@ public func sendStreamingDirectoryTree(
                 part += 1
             }
         }
-        let ready: TreeDupReady = try readJSONLine(connection: connection)
+        let ready: TreeDupReady = try readJSONLine(connection: connection, totalTimeout: hmTransFinalizationTimeout(bytes: source.totalSize))
         guard ready.type == "tree_dup_ready", ready.transferId == transferId else {
             throw HMTransError.protocolError("目录树去重确认帧无效")
         }
@@ -326,7 +357,7 @@ public func sendStreamingDirectoryTree(
     }
 
     try control?.waitIfNeeded()
-    let result: TransferResult = try readJSONLine(connection: connection)
+    let result: TransferResult = try readJSONLine(connection: connection, totalTimeout: hmTransFinalizationTimeout(bytes: source.totalSize))
     guard result.transferId == transferId else {
         throw HMTransError.protocolError("接收方回执任务不匹配：\(result.transferId)")
     }
@@ -515,12 +546,14 @@ func receiveDirectoryTree(
     let dedupeRequested = meta.dedupe == true && treeVersion == 2
     if dedupeRequested {
         let deviceID = meta.senderDeviceId ?? ""
-        let candidates = catalog.candidates(
+        // Bound final ready frame below the 64 KiB peer control limit.
+        // Remaining entries simply use normal transfer.
+        let candidates = Array(catalog.candidates(
             deviceID: deviceID,
             rootName: manifest.rootName,
             manifest: manifest,
             fromIndex: verifiedIndex
-        )
+        ).prefix(2400))
         var candidateHashes: [Int: String] = [:]
         for candidate in candidates { candidateHashes[candidate.index] = candidate.sha256 }
         treeLog.info("TREE-DUP-CANDIDATES \(meta.transferId, privacy: .public) count=\(candidates.count) from=\(verifiedIndex)")
@@ -555,7 +588,10 @@ func receiveDirectoryTree(
             guard decision.type == "tree_dup_decision", decision.transferId == meta.transferId else {
                 throw HMTransError.protocolError("目录树去重决定无效")
             }
-            for index in decision.indices where index >= verifiedIndex && index < manifest.entries.count {
+            for index in decision.indices {
+                guard candidateHashes[index] != nil else {
+                    throw HMTransError.protocolError("目录树去重决定包含未提供的索引")
+                }
                 requested.insert(index)
             }
             if decision.last { break }
@@ -599,6 +635,13 @@ func receiveDirectoryTree(
         receivedHashes[entry.path] = expectedHashes[index]
     }
     var completedEntryHashes = Array(expectedHashes.prefix(verifiedIndex))
+    var publishedSuccessfully = false
+    defer {
+        if !publishedSuccessfully {
+            saveTreeProgress(staging.progressURL, manifestSha256: meta.sha256,
+                             completedIndex: completed, entrySHA256: completedEntryHashes)
+        }
+    }
 
     for (index, entry) in manifest.entries.enumerated() where index >= verifiedIndex {
         let destination = stagingRootPath.appendingPathComponent(entry.path)
@@ -666,12 +709,13 @@ func receiveDirectoryTree(
             onProgress?(meta, receivedBytes, meta.fileSize)
         }
         completed = index + 1
-        saveTreeProgress(
-            staging.progressURL,
-            manifestSha256: meta.sha256,
-            completedIndex: completed,
-            entrySHA256: completedEntryHashes
-        )
+        // Geometric checkpoints bound cumulative snapshot writes to O(n); error exit flushes exact prefix.
+        if (completed & (completed - 1)) == 0 || completed == manifest.entries.count {
+            saveTreeProgress(
+                staging.progressURL, manifestSha256: meta.sha256,
+                completedIndex: completed, entrySHA256: completedEntryHashes
+            )
+        }
     }
 
     // 发布前再按清单复验一次整个暂存树，防止接收完成后内容被截断或替换。
@@ -684,6 +728,7 @@ func receiveDirectoryTree(
     // 全部条目校验通过后才整体发布，用户不会看到半成品目录。
     let destination = uniqueDestinationURL(directory: outputDirectory, fileName: manifest.rootName)
     try atomicPublish(source: stagingRootPath, destination: destination)
+    publishedSuccessfully = true
     try? FileManager.default.removeItem(at: staging.manifestURL)
     try? FileManager.default.removeItem(at: staging.progressURL)
     // 登记本次交付内容：同一文件夹下一次发送时可跳过内容一致的条目。
@@ -741,23 +786,25 @@ private func validateStagedTree(manifest: TreeManifest, root: URL, entryHashes: 
         throw HMTransError.protocolError("目录树暂存校验记录不完整")
     }
     let expectedPaths = Set(manifest.entries.map(\.path))
+    guard let rootPointer = realpath(root.path, nil) else { throw HMTransError.protocolError("目录树暂存根目录不可用") }
+    let rootPath = String(cString: rootPointer)
+    free(rootPointer)
     let enumerator = FileManager.default.enumerator(
         at: root,
         includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey],
         options: []
     )
     while let url = enumerator?.nextObject() as? URL {
-        let relativePath: String
-        if url.path.hasPrefix(root.path + "/") {
-            relativePath = String(url.path.dropFirst(root.path.count + 1))
-        } else {
-            relativePath = url.path
+        if (try? url.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == true {
+            throw HMTransError.protocolError("目录树暂存区不允许符号链接")
         }
+        guard let pointer = realpath(url.path, nil) else { throw HMTransError.protocolError("目录树条目不存在") }
+        let path = String(cString: pointer)
+        free(pointer)
+        guard path.hasPrefix(rootPath + "/") else { throw HMTransError.protocolError("目录树条目越界") }
+        let relativePath = String(path.dropFirst(rootPath.count + 1))
         guard expectedPaths.contains(relativePath) else {
             throw HMTransError.protocolError("目录树暂存区存在清单外条目：\(relativePath)")
-        }
-        if (try? url.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == true {
-            throw HMTransError.protocolError("目录树暂存区不允许符号链接：\(relativePath)")
         }
     }
 

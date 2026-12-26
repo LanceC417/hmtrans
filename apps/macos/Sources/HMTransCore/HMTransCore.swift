@@ -11,6 +11,12 @@ public let hmTransProtocolVersion = "0.2.0"
 /// 控制消息默认 30 秒会让发送端先超时；这里与接收方弹窗时限对齐并留出网络余量。
 public let hmTransReceiveDecisionTimeout: TimeInterval = 620
 
+/// Time budget for remote validation/publication, separate from ordinary control frames.
+/// Allows a minimum of ten minutes and grows with payload size, with a hard upper bound.
+public func hmTransFinalizationTimeout(bytes: Int64) -> TimeInterval {
+    min(86_400, max(600, 300 + Double(max(0, bytes)) / (8 * 1024 * 1024)))
+}
+
 private let coreLog = Logger(subsystem: "com.linksc.hmtrans", category: "transfer")
 
 public func defaultReceiveDirectory() -> String {
@@ -60,6 +66,10 @@ public func requestPairing(
     guard response.accepted, response.securityVersion == hmTransSecurityVersion else {
         return PairingOutcome(response: response, sharedSecret: nil)
     }
+    guard response.type == "pairing_response", response.requestId == initiator.request.requestId,
+          let proof = response.proof,
+          hmTransSecureHexEquals(proof, try pairingResponseProof(sharedSecret: sharedSecret, requestId: initiator.request.requestId))
+    else { throw HMTransError.rejected("配对最终确认无效") }
     return PairingOutcome(response: response, sharedSecret: sharedSecret)
 }
 
@@ -209,6 +219,7 @@ public func sendFile(
         connection: connection,
         totalTimeout: receiveDecisionTimeout
     )
+    try verifyReceiveDecision(decision, meta: meta, sharedSecret: sharedSecret)
     guard decision.accepted else {
         throw HMTransError.rejected("接收方拒绝：\(decision.reason ?? "无原因")")
     }
@@ -229,7 +240,7 @@ public func sendFile(
     )
 
     try control?.waitIfNeeded()
-    let result: TransferResult = try readJSONLine(connection: connection)
+    let result: TransferResult = try readJSONLine(connection: connection, totalTimeout: hmTransFinalizationTimeout(bytes: fileSize))
     guard result.transferId == transferId else {
         throw HMTransError.protocolError("接收方回执任务不匹配：\(result.transferId)")
     }
@@ -307,6 +318,7 @@ public final class PersistentFileReceiver: @unchecked Sendable {
     )
     private var listener: NWListener?
     private var running = false
+    private var receiveOutputDirectory = defaultReceiveDirectory()
     private var openConnectionCount = 0
     private var acceptedConnections: [ObjectIdentifier: NWConnection] = [:]
     private var activeTransfers: [String: BlockingNetworkConnection] = [:]
@@ -319,13 +331,14 @@ public final class PersistentFileReceiver: @unchecked Sendable {
     private var linkWatchSecret: (@Sendable (String) -> String?)?
     private var linkWatchPresence: (@Sendable (String, Bool) -> Void)?
     private var linkWatchConnections: [String: NWConnection] = [:]
-    private var lastLinkWatchIssuedAt: [String: Int64] = [:]
     /// 按 file_meta 找出对端配对密钥，用于校验 tree-v2 的逐条目哈希尾帧。
     private var treeEntrySecretProvider: (@Sendable (FileMeta) -> String?)?
     /// 已交付内容索引：tree-dedup-v1 用它判断哪些条目可以跳过传输。
     private var treeCatalog: TreeContentCatalog = .shared
     /// 配对请求频控：按 requesterDeviceId 限 5 次/分钟，防止六位码暴力尝试阻塞服务。
     private var pairingAttempts: [String: [Date]] = [:]
+    private var globalPairingAttempts: [Date] = []
+    private var pairingInProgress = false
     /// 配对确认失败记录：证明错误也消耗尝试预算，达到阈值后短期封禁该来源。
     private var pairingFailures: [String: [Date]] = [:]
     /// 达到失败阈值后的封禁截止时间；封禁期内直接拒绝，不再进行密钥派生。
@@ -408,6 +421,7 @@ public final class PersistentFileReceiver: @unchecked Sendable {
     ) throws {
         lock.lock()
         defer { lock.unlock() }
+        receiveOutputDirectory = outputDirectory
         guard !running else { return }
         guard let nwPort = NWEndpoint.Port(rawValue: port) else {
             throw HMTransError.usage("无效端口：\(port)")
@@ -422,6 +436,7 @@ public final class PersistentFileReceiver: @unchecked Sendable {
                 return
             }
             self.lock.lock()
+            let output = self.receiveOutputDirectory
             let canAccept = self.openConnectionCount < Self.maximumOpenConnections
             if canAccept {
                 self.openConnectionCount += 1
@@ -435,7 +450,7 @@ public final class PersistentFileReceiver: @unchecked Sendable {
             }
             handle(
                 connection: connection,
-                outputDirectory: outputDirectory,
+                outputDirectory: output,
                 onPairingRequest: onPairingRequest,
                 onUnpairRequest: onUnpairRequest,
                 shouldAccept: shouldAccept,
@@ -475,6 +490,10 @@ public final class PersistentFileReceiver: @unchecked Sendable {
         watchPeers.forEach { presence?($0, false) }
     }
 
+    public func updateOutputDirectory(_ path: String) {
+        lock.withLock { receiveOutputDirectory = path }
+    }
+
     public var isIdle: Bool {
         lock.lock()
         defer { lock.unlock() }
@@ -511,18 +530,25 @@ public final class PersistentFileReceiver: @unchecked Sendable {
 
     private func handleLinkWatch(firstLine: String, blocking: BlockingNetworkConnection,
                                  connection: NWConnection) throws {
-        var frame = try JSONDecoder().decode(LinkWatchFrame.self, from: Data(firstLine.utf8))
+        let opening = try JSONDecoder().decode(LinkWatchFrame.self, from: Data(firstLine.utf8))
         let (localID, getSecret, presence) = lock.withLock { (selfDeviceID, linkWatchSecret, linkWatchPresence) }
-        let peerID = frame.requesterDeviceId
-        guard frame.type == "link_watch", frame.targetDeviceId == localID, !localID.isEmpty,
-              let getSecret, let secret = getSecret(peerID), frame.isAuthentic(using: secret) else { return }
+        let peerID = opening.requesterDeviceId
+        guard opening.type == "link_watch_open", opening.connectionNonce == "open",
+              opening.issuedAt == 0, opening.targetDeviceId == localID, !localID.isEmpty,
+              let getSecret, let secret = getSecret(peerID), opening.isAuthentic(using: secret) else { return }
+        let nonce = UUID().uuidString.lowercased()
+        try sendJSONLine(LinkWatchFrame(type: "link_watch_challenge", requesterDeviceId: peerID,
+            targetDeviceId: localID, requestId: opening.requestId, issuedAt: 0,
+            connectionNonce: nonce, sharedSecret: secret), connection: blocking)
+        let line = try blocking.readLine(maxBytes: 4096, totalTimeout: 5)
+        var frame = try JSONDecoder().decode(LinkWatchFrame.self, from: Data(line.utf8))
+        guard frame.type == "link_watch", frame.connectionNonce == nonce, frame.issuedAt > 0,
+              frame.requesterDeviceId == peerID, frame.targetDeviceId == localID,
+              frame.isAuthentic(using: secret) else { return }
+        // Register presence only after proving possession of the nonce-bound key.
         let registration: (Bool, NWConnection?) = lock.withLock {
-            let currentTime = Int64(Date().timeIntervalSince1970 * 1_000)
-            lastLinkWatchIssuedAt = lastLinkWatchIssuedAt.filter { currentTime - $0.value <= 15_000 }
             guard running, acceptedConnections[ObjectIdentifier(connection)] != nil,
-                  frame.issuedAt > (lastLinkWatchIssuedAt[peerID] ?? -1),
                   linkWatchConnections.count < 8 || linkWatchConnections[peerID] != nil else { return (false, nil) }
-            lastLinkWatchIssuedAt[peerID] = frame.issuedAt
             return (true, linkWatchConnections.updateValue(connection, forKey: peerID))
         }
         guard registration.0 else { return }
@@ -535,19 +561,14 @@ public final class PersistentFileReceiver: @unchecked Sendable {
             }
             if wasCurrent { presence?(peerID, false) }
         }
-        var lastIssuedAt: Int64 = -1
+        var lastSequence: Int64 = 0
         while frame.type == "link_watch", frame.targetDeviceId == localID, frame.requesterDeviceId == peerID,
-              frame.issuedAt > lastIssuedAt, getSecret(peerID) == secret, frame.isAuthentic(using: secret) {
-            let accepted = lock.withLock {
-                guard linkWatchConnections[peerID] === connection,
-                      frame.issuedAt >= (lastLinkWatchIssuedAt[peerID] ?? -1) else { return false }
-                lastLinkWatchIssuedAt[peerID] = frame.issuedAt
-                return true
-            }
-            if !accepted { break }
-            lastIssuedAt = frame.issuedAt
+              frame.connectionNonce == nonce, frame.issuedAt > lastSequence,
+              getSecret(peerID) == secret, frame.isAuthentic(using: secret) {
+            guard lock.withLock({ linkWatchConnections[peerID] === connection }) else { break }
+            lastSequence = frame.issuedAt
             let ack = try LinkWatchFrame(type: "link_watch_ack", requesterDeviceId: peerID, targetDeviceId: localID,
-                     requestId: frame.requestId, issuedAt: frame.issuedAt, sharedSecret: secret)
+                requestId: frame.requestId, issuedAt: frame.issuedAt, connectionNonce: nonce, sharedSecret: secret)
             try sendJSONLine(ack, connection: blocking)
             presence?(peerID, true)
             let next = try blocking.readLine(maxBytes: 4096, totalTimeout: 5)
@@ -583,7 +604,7 @@ public final class PersistentFileReceiver: @unchecked Sendable {
                     IncomingEnvelope.self,
                     from: Data(firstLine.utf8)
                 )
-                if envelope.type == "link_watch" {
+                if envelope.type == "link_watch_open" {
                     try? self.handleLinkWatch(firstLine: firstLine, blocking: blocking, connection: connection)
                     return
                 }
@@ -634,9 +655,21 @@ public final class PersistentFileReceiver: @unchecked Sendable {
                     let targetBound = boundSelfId.isEmpty || request.targetDeviceId == boundSelfId
                     let bindingCompatible = compatible && targetBound
                     var pairingBlocked = false
+                    var pairingSlotOwned = false
+                    defer { if pairingSlotOwned { self.lock.withLock { self.pairingInProgress = false } } }
                     if bindingCompatible {
                         self.lock.lock()
                         let now = Date()
+                        // requesterDeviceId is untrusted. Limit the total attempts too, and never
+                        // allow a second request to replace the confirmation already shown.
+                        self.globalPairingAttempts = self.globalPairingAttempts.filter { now.timeIntervalSince($0) < 300 }
+                        if self.pairingInProgress || self.globalPairingAttempts.count >= 8 {
+                            pairingBlocked = true
+                        } else {
+                            self.pairingInProgress = true
+                            pairingSlotOwned = true
+                            self.globalPairingAttempts.append(now)
+                        }
                         let attemptCutoff = now.addingTimeInterval(-PairingThrottle.attemptWindow)
                         let failureCutoff = now.addingTimeInterval(-PairingThrottle.failureWindow)
                         self.pairingAttempts = self.pairingAttempts
@@ -646,7 +679,9 @@ public final class PersistentFileReceiver: @unchecked Sendable {
                             .mapValues { $0.filter { $0 > failureCutoff } }
                             .filter { !$0.value.isEmpty }
                         self.pairingBlockedUntil = self.pairingBlockedUntil.filter { $0.value > now }
-                        if let until = self.pairingBlockedUntil[request.requesterDeviceId], until > now {
+                        if pairingBlocked {
+                            // Global budget or occupied prompt already denied this request.
+                        } else if let until = self.pairingBlockedUntil[request.requesterDeviceId], until > now {
                             pairingBlocked = true
                         } else {
                             var attempts = self.pairingAttempts[request.requesterDeviceId] ?? []
@@ -722,14 +757,21 @@ public final class PersistentFileReceiver: @unchecked Sendable {
                         failureReason = "pairing_timeout"
                     }
                     if accepted {
-                        authorization.establish(sharedSecret: responder.masterSecret)
-                        self.clearPairingThrottle(request.requesterDeviceId)
+                        do {
+                            try authorization.establish(sharedSecret: responder.masterSecret)
+                            self.clearPairingThrottle(request.requesterDeviceId)
+                        } catch {
+                            accepted = false
+                            failureReason = "pairing_storage_failed"
+                        }
                     } else {
                         self.recordPairingFailure(request.requesterDeviceId)
                     }
                     try sendJSONLine(PairingResponse(
                         accepted: accepted,
-                        reason: accepted ? nil : failureReason
+                        reason: accepted ? nil : failureReason,
+                        requestId: request.requestId,
+                        proof: accepted ? try pairingResponseProof(sharedSecret: responder.masterSecret, requestId: request.requestId) : nil
                     ), connection: blocking)
                     return
                 }
@@ -751,19 +793,30 @@ public final class PersistentFileReceiver: @unchecked Sendable {
                     return
                 }
                 let meta = try JSONDecoder().decode(FileMeta.self, from: Data(firstLine.utf8))
-                currentTransferID = meta.transferId
+                self.lock.lock()
+                let secretProvider = self.treeEntrySecretProvider
+                let catalog = self.treeCatalog
+                self.lock.unlock()
+                let treeEntrySecret = secretProvider?(meta)
+                if secretProvider != nil {
+                    guard let secret = treeEntrySecret, verifyFileMetaAuthentication(meta, sharedSecret: secret) else {
+                        throw HMTransError.protocolError("文件元数据认证失败")
+                    }
+                }
                 self.lock.lock()
                 let isPaused = self.pausedTransferIDs.contains(meta.transferId)
                 let isCancelled = self.cancelledTransferIDs.contains(meta.transferId)
-                if !isPaused && !isCancelled {
+                let duplicate = self.activeTransfers[meta.transferId] != nil
+                if !isPaused && !isCancelled && !duplicate {
                     self.activeTransfers[meta.transferId] = blocking
+                    currentTransferID = meta.transferId
                 }
                 self.lock.unlock()
-                if isPaused || isCancelled {
+                if isPaused || isCancelled || duplicate {
                     try sendJSONLine(
                         ReceiveDecision(
                             accepted: false,
-                            reason: isPaused ? "receiver_paused" : "receiver_cancelled"
+                            reason: duplicate ? "duplicate_transfer" : isPaused ? "receiver_paused" : "receiver_cancelled"
                         ),
                         connection: blocking
                     )
@@ -774,11 +827,6 @@ public final class PersistentFileReceiver: @unchecked Sendable {
                     self.activeTransfers.removeValue(forKey: meta.transferId)
                     self.lock.unlock()
                 }
-                self.lock.lock()
-                let secretProvider = self.treeEntrySecretProvider
-                let catalog = self.treeCatalog
-                self.lock.unlock()
-                let treeEntrySecret = secretProvider?(meta)
                 let received = try receiveFromConnection(
                     connection: blocking,
                     outputDirectory: outputDirectory,
@@ -1292,8 +1340,8 @@ private func receiveFromConnection(
         }
         _ = issuedAt
     }
-    if let secret = treeEntrySecret, meta.authenticationVersion != nil {
-        guard verifyFileMetaAuthentication(meta, sharedSecret: secret) else {
+    if meta.authenticationVersion != nil {
+        guard let secret = treeEntrySecret, verifyFileMetaAuthentication(meta, sharedSecret: secret) else {
             throw HMTransError.protocolError("文件元数据认证失败")
         }
     }
@@ -1331,7 +1379,7 @@ private func receiveFromConnection(
         // 协商顺序与单文件一致：手机发送端收到接受回执后才会发清单，
         // 不先回这行双方会互相等待直到发送端超时。
         try sendJSONLine(
-            ReceiveDecision(accepted: true, reason: nil, resumeOffset: 0),
+            try authenticatedReceiveDecision(meta: meta, resumeOffset: 0, sharedSecret: treeEntrySecret),
             connection: connection
         )
         let publishedURL: URL
@@ -1452,7 +1500,7 @@ private func receiveFromConnection(
     try JSONEncoder().encode(meta).write(to: metadataURL, options: .atomic)
 
     try sendJSONLine(
-        ReceiveDecision(accepted: true, reason: nil, resumeOffset: resumeOffset),
+        try authenticatedReceiveDecision(meta: meta, resumeOffset: resumeOffset, sharedSecret: treeEntrySecret),
         connection: connection
     )
 
@@ -1592,10 +1640,11 @@ func streamFile(
     }
 
     var sent = startingOffset
-    while true {
+    guard startingOffset >= 0, startingOffset <= fileSize else { throw HMTransError.protocolError("续传偏移非法") }
+    while sent < fileSize {
         try control?.waitIfNeeded()
-        let data = try handle.read(upToCount: defaultChunkSize) ?? Data()
-        if data.isEmpty { break }
+        let data = try handle.read(upToCount: Int(min(Int64(defaultChunkSize), fileSize - sent))) ?? Data()
+        guard !data.isEmpty else { throw HMTransError.system("发送期间源文件被截断") }
         try control?.waitIfNeeded()
         try connection.send(data)
         sent += Int64(data.count)

@@ -30,7 +30,7 @@ func linkWatchReportsClosedPeer() async throws {
     #expect(start.duration(to: .now) < .seconds(1))
 }
 
-@Test("Watch type, target, and clock are bound by the authentication signature")
+@Test("Watch type, target, sequence, and nonce are bound by the authentication signature")
 func linkWatchAuthenticationBindsTarget() throws {
     let secret = String(repeating: "22", count: 32)
     let frame = try LinkWatchFrame(type: "link_watch", requesterDeviceId: "fixture-mac", targetDeviceId: "fixture-pad",
@@ -48,5 +48,5 @@ func linkWatchSharedSignature() throws {
     let frame = try LinkWatchFrame(type: "link_watch", requesterDeviceId: "fixture-mac", targetDeviceId: "fixture-pad",
                                    requestId: "00000000-0000-4000-8000-000000000001", issuedAt: 1_700_000_000_000,
                                    sharedSecret: String(repeating: "22", count: 32))
-    #expect(frame.signature == "2f334a8d4912fdb0628e37e2ed243e4d4651082adac35826885431b4c5b1b599")
+    #expect(frame.signature == "5c6f69f079f335c62d00861c0db82226d2fa165881334e9092a390aa7ad0703c")
 }

@@ -56,3 +56,6 @@ work/
 .sign/
 sign-config.json5
 *.csr
+
+# Shared native pairing build outputs
+pairing-core/target/

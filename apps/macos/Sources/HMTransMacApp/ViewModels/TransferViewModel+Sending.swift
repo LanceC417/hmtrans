@@ -106,7 +106,9 @@ extension TransferViewModel {
                 logWarn("MAC-PORT-PROBE-SLOW", "host=\(targetHost):\(targetPort)|continue=true")
             }
 
+            var unsuccessful = 0
             for (index, url) in urls.enumerated() {
+                guard await MainActor.run(body: { self?.transferGeneration == generation }) else { break }
                 let transferId = (urls.count == 1 ? reusingTransferID : nil) ?? UUID()
                 let control = TransferControl()
                 logFlow("MAC-TRANSFER-CREATED", "transferId=\(transferId.uuidString)|file=\(basenameForLog(url.path))")
@@ -289,15 +291,16 @@ extension TransferViewModel {
                         groupID: groupID ?? transferId,
                         preserveForResume: shouldWaitForReconnect && !wasCancelled
                     )
-                    await gate.release()
-                    return
+                    unsuccessful += 1
+                    continue
                 }
             }
 
+            let count = unsuccessful
             await MainActor.run {
                 self?.progress = 1
-                self?.isSending = false
-                self?.status = "发送完成"
+                self?.isSending = !(self?.transferControls.isEmpty ?? true)
+                self?.status = count == 0 ? "发送完成" : "批量发送结束，\(count) 项失败、取消或等待重连"
             }
             await gate.release()
         }

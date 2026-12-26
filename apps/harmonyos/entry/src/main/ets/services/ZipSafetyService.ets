@@ -23,7 +23,9 @@ interface ZipEntrySizes {
 
 /** 在系统 ZIP 解压器运行前拒绝路径穿越和绝对路径。 */
 export function validateZipEntryName(rawName: string): void {
-  const name = rawName.replace(/\\/g, '/')
+  // ZIP 中目录项以单个斜杠结尾（兼容旧 Mac 归档），仍拒绝路径穿越及空组件。
+  const normalized = rawName.replace(/\\/g, '/')
+  const name = normalized.endsWith('/') ? normalized.slice(0, -1) : normalized
   if (name.length === 0 || name.length > 4096) throw new Error('文件夹归档包含不安全路径')
   if (name.indexOf('\u0000') >= 0 || /[\x00-\x1F\x7F]/.test(name)) throw new Error('文件夹归档包含不安全路径')
   const components = name.split('/')
