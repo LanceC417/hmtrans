@@ -1,6 +1,6 @@
 # HMTrans 官网
 
-主仓库 `website/` 下的 Vue 3 + Vite 官网，包含首页、连接问题说明与隐私政策三个页面：<https://hmt.tppc.top>。
+主仓库 `website/` 下的 Vue 3 + Vite 官网，包含首页、连接问题说明与隐私政策三个页面：<https://hmt.yopu.dev>。
 
 ## 本地开发
 

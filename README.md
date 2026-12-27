@@ -4,7 +4,9 @@ HMTrans 是 macOS 和 HarmonyOS 之间的局域网文件互传与投屏工具。
 
 - **Mac**：macOS 26 或更高版本，[下载最新 DMG](https://github.com/LanceC417/HMTrans/releases/latest/download/HMTrans.dmg)。
 - **HarmonyOS**：在华为应用市场搜索「HM互传」。仓库代码最低支持 HarmonyOS 6.1（API 23）；商店可用版本和机型以商店显示为准。
-- **官网**：[hmt.tppc.top](https://hmt.tppc.top/) · [连接排查](https://hmt.tppc.top/connection-help.html) · [隐私政策](https://hmt.tppc.top/privacy.html)。
+- **官网**：[hmt.yopu.dev](https://hmt.yopu.dev/) · [连接排查](https://hmt.yopu.dev/connection-help.html) · [隐私政策](https://hmt.yopu.dev/privacy.html)。
+
+[Mac v0.4.1 发布说明](https://github.com/LanceC417/hmtrans/releases/tag/v0.4.1) · DMG 未经 Apple 公证。升级到安全协议 v2 时，请同时更新两端并重新配对。
 
 ## 开始使用
 
