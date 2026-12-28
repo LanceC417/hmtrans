@@ -19,6 +19,17 @@
   box-sizing: border-box;
 }
 
+:where(a[href], button, summary, [role="button"], [role="tab"], [role="switch"]) {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+@media (any-pointer: coarse) {
+  :where(a[href], button:enabled, summary, [role="button"], [role="tab"], [role="switch"]):active {
+    opacity: 0.76;
+  }
+}
+
 html {
   scroll-behavior: smooth;
 }
